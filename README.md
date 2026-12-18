@@ -147,4 +147,4 @@ Risky things start off. Defaults:
 
 ## Android (Galaxy J4 / Android 9 port, experimental)
 
-See [android/ANDROID_PORT.md](android/ANDROID_PORT.md): native Kotlin port with Live Screen, Gemini Live voice and Accessibility phone control. Source complete, not yet compiled or device-tested.
+See [ANDROID_PORT.md](ANDROID_PORT.md): native Kotlin port with Live Screen, Gemini Live voice and Accessibility phone control.

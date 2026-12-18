@@ -49,6 +49,7 @@ jobs:
           fi
           cd "$(dirname "$GW")"
           chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
           ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK

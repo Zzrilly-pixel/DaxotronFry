@@ -1,9 +1,8 @@
 # Jarvis for Android (Galaxy J4 / Android 9 port)
 
-Status: **source complete, never compiled or run.** It was written in a workspace with no Android SDK and no access to
-Google/Gradle/npm hosts. The only code actually executed so far is `Safety.kt` + `SafetyTest.kt` (11 tests, compiled with a
-bundled Kotlin compiler, all pass). Everything else is untested until the GitHub Actions build runs. Expect a few compile
-errors on the first run; paste the log back and they get fixed.
+Status: **the Android project has a standard Gradle module layout.** The JVM unit-test sources are included for
+`Safety.kt` and `LiveParser.kt`; the GitHub Actions workflow runs unit tests and builds the debug APK. Device testing is
+still required.
 
 ## 1. Audit of the original (EricTechPro/jarvis, v0.2.12, AGPL-3.0)
 - Tauri 2 desktop shell (Rust, `showcase/tauri/src-tauri`, ~3.5k lines in `src/`) + web UI (`showcase/jarvis`, overlay/notch/ink/glass for desktop windows).
@@ -53,7 +52,7 @@ Ported faithfully: Gemini Live protocol and session-resumption logic (`live.mjs`
 
 ## 6. Build and install
 **Cloud build:** push the repo to GitHub -> Actions -> "Android APK" (runs on push to `android/**`, or "Run workflow") -> download artifact `jarvis-android-debug-apk` (zip containing `app-debug.apk`).
-**Local:** JDK 17 + Android SDK 34, `cd android && ./gradlew testDebugUnitTest assembleDebug`.
+**Local:** JDK 17 + Android SDK 34, `./gradlew testDebugUnitTest assembleDebug`.
 
 **Install on the J4 (no PC):** open the artifact link on the phone's browser (GitHub app/Chrome), unzip with Files by Google or My Files, tap `app-debug.apk`, allow "Install unknown apps" for that app when asked, install. Open Jarvis:
 1. Settings -> choose provider, paste key (Gemini key is free to create at aistudio.google.com/apikey; usage limits apply).
