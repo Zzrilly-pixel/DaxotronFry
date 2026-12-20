@@ -5,9 +5,9 @@
 See [ANDROID_PORT.md](ANDROID_PORT.md): native Kotlin port with Live Screen, Gemini Live voice and Accessibility phone control.
 support Android 9 to latest 
 ## Developer's 
- @ggOmor1000 on YouTube https://m.youtube.com/@ggOmor1000
- Zzrilly-pixel on github
- Claude by anthropic
+1. @ggOmor1000 on YouTube https://m.youtube.com/@ggOmor1000
+2. Zzrilly-pixel on github
+3. Claude by anthropic
 
 ## Required
 1. Google Gemini api key
