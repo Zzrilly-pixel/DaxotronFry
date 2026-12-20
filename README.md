@@ -14,4 +14,4 @@ support Android 9 to latest
 2. mobile accessibility allow
 
 
-## please support us YouTube by subscribing 
+## please support us on YouTube by subscribing 
