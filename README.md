@@ -13,3 +13,5 @@ support Android 9 to latest
 1. Google Gemini api key
 2. mobile accessibility allow
 
+
+## please support us YouTube by subscribing 
