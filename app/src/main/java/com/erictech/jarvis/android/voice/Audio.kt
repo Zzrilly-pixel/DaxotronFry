@@ -13,7 +13,11 @@ import java.util.concurrent.LinkedBlockingQueue
 /** Microphone as 16 kHz 16-bit mono PCM in 100 ms chunks (what Gemini Live takes). Echo cancellation when the phone has it. */
 class MicStreamer(private val onChunk: (ByteArray) -> Unit, private val onFail: (String) -> Unit) {
     @Volatile private var running = false
+    @Volatile private var muted = false
     private var thread: Thread? = null
+
+    /** While muted the mic keeps draining (so it stays warm) but nothing is sent to the model. */
+    fun setMuted(value: Boolean) { muted = value }
 
     @SuppressLint("MissingPermission") // the caller checks RECORD_AUDIO first
     fun start() {
@@ -39,7 +43,7 @@ class MicStreamer(private val onChunk: (ByteArray) -> Unit, private val onFail: 
                         if (n < 0) { onFail("The microphone stopped (code $n)."); running = false; break }
                         got += n
                     }
-                    if (running && got == buf.size) onChunk(buf.copyOf())
+                    if (running && got == buf.size && !muted) onChunk(buf.copyOf())
                 }
             } catch (e: Exception) {
                 onFail("Microphone error: ${e.message}")

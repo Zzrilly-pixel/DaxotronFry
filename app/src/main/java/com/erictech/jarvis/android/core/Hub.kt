@@ -16,6 +16,7 @@ object Hub {
 
     @Volatile var voice = "off"    // off | listening | thinking | speaking | live-connecting | live
     @Volatile var screen = "off"   // off | active | paused
+    @Volatile var muted = false    // microphone muted by the user (from the app, the floating ball or the notification)
     @Volatile var detail = ""
 
     fun add(l: Listener) { listeners.add(l); l.onStatus(voice, screen, detail) }

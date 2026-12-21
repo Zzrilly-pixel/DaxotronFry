@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DaxotronQa" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">#080D17</item>
-        <item name="android:statusBarColor">#080D17</item>
-        <item name="android:navigationBarColor">#080D17</item>
-        <item name="android:textColor">#E7F2FA</item>
-        <item name="colorAccent">#4ED0FF</item>
+    <style name="Theme.DaxotronG" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#050A08</item>
+        <item name="android:statusBarColor">#050A08</item>
+        <item name="android:navigationBarColor">#050A08</item>
+        <item name="android:textColor">#E9FBF2</item>
+        <item name="colorAccent">#25E08A</item>
     </style>
 </resources>

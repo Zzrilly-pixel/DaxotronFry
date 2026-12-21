@@ -60,6 +60,7 @@ class JarvisService : Service() {
         const val A_LISTEN = "jarvis.listen"          // classic voice: toggles hands-free conversation
         const val A_ASK = "jarvis.ask"                // classic: a typed request
         const val A_SHUSH = "jarvis.shush"            // stop speaking
+        const val A_MIC_TOGGLE = "jarvis.mic.toggle"  // mute / unmute the microphone (app, floating ball or notification)
         const val A_STOP_ALL = "jarvis.stop.all"
         const val X_CODE = "code"
         const val X_DATA = "data"
@@ -96,6 +97,7 @@ class JarvisService : Service() {
     private var floatingTouchX = 0f
     private var floatingTouchY = 0f
     private var floatingDragged = false
+    private var floatingDownAt = 0L
 
     // classic voice
     private var conversing = false
@@ -110,7 +112,7 @@ class JarvisService : Service() {
         voice = ClassicVoice(this) { Hub.notice(it) }
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "DaxotronQa live session", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "DaxotronG live session", NotificationManager.IMPORTANCE_LOW))
         }
     }
 
@@ -129,6 +131,7 @@ class JarvisService : Service() {
             A_LISTEN -> toggleConversation()
             A_ASK -> intent.getStringExtra(X_TEXT)?.let { handleUserText(it) }
             A_SHUSH -> { voice?.stopSpeaking(); player?.flush() }
+            A_MIC_TOGGLE -> toggleMic()
             A_STOP_ALL -> stopAll()
         }
         refresh()
@@ -166,18 +169,30 @@ class JarvisService : Service() {
     private fun notification(): Notification {
         val sharing = capturer != null
         val paused = capturer?.isPaused == true
+        val live = live != null
+        val voiceBusy = conversing || voice?.isSpeaking == true
         val title = when {
-            sharing && !paused && live != null -> "DaxotronQa is live: sharing your screen and listening"
-            sharing && !paused -> "DaxotronQa can see your screen"
+            sharing && !paused && live -> "DaxotronG is live: sharing your screen and listening"
+            sharing && !paused -> "DaxotronG can see your screen"
             sharing -> "Screen sharing is paused"
-            live != null -> "DaxotronQa is listening (live voice)"
-            conversing -> "DaxotronQa is in conversation"
-            else -> "DaxotronQa is working"
+            live -> if (Hub.muted) "DaxotronG is live (mic muted)" else "DaxotronG is listening (live voice)"
+            voiceBusy -> "DaxotronG is in conversation"
+            else -> "DaxotronG is working"
+        }
+        val detail = buildString {
+            append(if (Hub.muted) "Mic muted" else "Mic on")
+            append("  ·  ")
+            append(when { !sharing -> "screen off"; paused -> "screen paused"; else -> "screen shared" })
+            append("  ·  tap to open")
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText("Tap to open. Stop any time.")
-            .setOngoing(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$title\n$detail"))
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_LOW)
+        // The control panel you get while the screen is shared or a voice call is running.
+        if (micInUse()) b.addAction(action(4, if (Hub.muted) "Unmute mic" else "Mute mic", A_MIC_TOGGLE))
+        if (voice?.isSpeaking == true) b.addAction(action(5, "Stop speaking", A_SHUSH))
         if (sharing) b.addAction(if (paused) action(1, "Resume", A_SCREEN_RESUME) else action(2, "Pause", A_SCREEN_PAUSE))
         b.addAction(action(3, "Stop all", A_STOP_ALL))
         return b.build()
@@ -234,7 +249,7 @@ class JarvisService : Service() {
             y = (120 * resources.displayMetrics.density).toInt()
         }
         val orb = OrbView(this).apply {
-            contentDescription = "DaxotronQa is active. Tap to return to the app."
+            contentDescription = "DaxotronG is active. Tap to return to the app."
             setState(orbState())
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
@@ -244,6 +259,7 @@ class JarvisService : Service() {
                         floatingTouchX = event.rawX
                         floatingTouchY = event.rawY
                         floatingDragged = false
+                        floatingDownAt = System.currentTimeMillis()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -259,9 +275,13 @@ class JarvisService : Service() {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!floatingDragged) {
-                            val open = Intent(this@JarvisService, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            startActivity(open)
+                            // Quick tap opens the app; press and hold grabs the mic mute, so you never lose the call to answer.
+                            if (System.currentTimeMillis() - floatingDownAt >= 500L) toggleMic()
+                            else {
+                                val open = Intent(this@JarvisService, MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                startActivity(open)
+                            }
                         }
                         true
                     }
@@ -275,6 +295,7 @@ class JarvisService : Service() {
     }
 
     private fun orbState(): String = when {
+        Hub.muted && micInUse() -> "muted"
         live != null -> "live:${live?.state ?: "listening"}"
         busy -> "thinking"
         voice?.isSpeaking == true -> "speaking"
@@ -303,7 +324,7 @@ class JarvisService : Service() {
                 scope.launch { stopScreen("Android ended screen sharing"); refresh() }
             }
             screenStarting = false
-            report("Screen sharing on. DaxotronQa only sees the screen while this notification is showing.")
+            report("Screen sharing on. DaxotronG only sees the screen while this notification is showing.")
             startSampler()
         } catch (e: Exception) {
             screenStarting = false; capturer = null
@@ -375,6 +396,7 @@ class JarvisService : Service() {
         live = l
         val m = MicStreamer({ pcm -> l.pushAudio(pcm) }) { msg -> scope.launch { Hub.notice(msg); stopLive(); refresh() } }
         mic = m
+        m.setMuted(Hub.muted)
         m.start()
         l.start()
         startSampler()
@@ -385,7 +407,7 @@ class JarvisService : Service() {
         val l = live ?: return
         val job = scope.launch {
             val results = calls.map { c ->
-                Hub.notice("DaxotronQa: ${c.name}")
+                Hub.notice("DaxotronG: ${c.name}")
                 val r = try { PhoneTools.run(applicationContext, c.name, c.args) } catch (e: Exception) { "Tool error: ${e.message}" }
                 Triple(c.id, c.name, r)
             }
@@ -417,6 +439,7 @@ class JarvisService : Service() {
     private fun listenOnce() {
         val v = voice ?: return
         if (!conversing) return
+        if (Hub.muted) { report("Microphone muted. Tap Unmute mic to talk."); return }
         listening = true; report("Listening...")
         v.listen(
             result = { text ->
@@ -435,7 +458,7 @@ class JarvisService : Service() {
         busy = true; report("Thinking...")
         scope.launch {
             val frame = capturer?.takeIf { !it.isPaused }?.let { c -> kotlinx.coroutines.withContext(Dispatchers.Default) { c.latestJpeg() } }
-            val answer = agent.ask(text, frame) { step -> Hub.notice("DaxotronQa: $step") }
+            val answer = agent.ask(text, frame) { step -> Hub.notice("DaxotronG: $step") }
             busy = false
             Hub.caption("jarvis", answer, true)
             if (voice == null) return@launch
@@ -447,9 +470,24 @@ class JarvisService : Service() {
         }
     }
 
+    // ------------------------------------------------------------------ microphone mute
+    /** Mutes or unmutes the mic from the app, the floating ball or the notification. */
+    private fun toggleMic() {
+        Hub.muted = !Hub.muted
+        mic?.setMuted(Hub.muted)
+        if (Hub.muted) {
+            if (listening) { voice?.stopListening(); listening = false }
+        } else if (conversing && !listening && !busy && voice?.isSpeaking != true) {
+            listenOnce()
+        }
+        report(if (Hub.muted) "Microphone muted" else "Microphone on")
+        refresh()
+    }
+
     // ------------------------------------------------------------------ everything off
     private fun stopAll() {
         conversing = false; listening = false
+        Hub.muted = false
         voice?.stopListening(); voice?.stopSpeaking()
         stopLive(); stopScreen("Stopped")
         agent.reset()

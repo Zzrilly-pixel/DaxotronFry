@@ -154,6 +154,30 @@ class JarvisAccessibilityService : AccessibilityService() {
         return gesture(p, 350)
     }
 
+    /** Press and hold something by its label (context menus, drag). */
+    suspend fun longPressLabel(wanted: String): Boolean {
+        val node = findByLabel(wanted) ?: return false
+        var a: AccessibilityNodeInfo? = node
+        var hops = 0
+        while (a != null && hops < 6) {
+            if (a.isClickable && a.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+            a = a.parent
+            hops++
+        }
+        val r = Rect(); node.getBoundsInScreen(r); val dm = realMetrics()
+        return hold(r.centerX() * 1000f / dm.widthPixels, r.centerY() * 1000f / dm.heightPixels)
+    }
+
+    suspend fun longPressAt(x: Float, y: Float): Boolean = hold(x, y)
+
+    private suspend fun hold(x: Float, y: Float): Boolean {
+        val dm = realMetrics()
+        val px = x / 1000f * dm.widthPixels
+        val py = y / 1000f * dm.heightPixels
+        val p = Path().apply { moveTo(px, py); lineTo(px + 1f, py + 1f) }
+        return gesture(p, 700)
+    }
+
     private suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
         val started = dispatchGesture(g, object : GestureResultCallback() {
@@ -221,7 +245,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                 setPadding(40, 32, 40, 32)
             }
             box.addView(TextView(this@JarvisAccessibilityService).apply {
-                text = "DaxotronQa asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
+                text = "DaxotronG asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
             })
             val row = LinearLayout(this@JarvisAccessibilityService).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 24, 0, 0) }
             val no = Button(this@JarvisAccessibilityService).apply { text = "No"; setOnClickListener { answer.complete(false) } }
