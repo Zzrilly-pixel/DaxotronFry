@@ -39,7 +39,7 @@ object PhoneTools {
     )
 
     private fun noService() =
-        "Phone control isn't switched on: Jarvis needs its Accessibility service enabled in Android Settings > Accessibility. Tell the user; don't pretend the action happened."
+        "Phone control isn't switched on: DaxotronQa needs its Accessibility service enabled in Android Settings > Accessibility. Tell the user; don't pretend the action happened."
 
     suspend fun run(ctx: Context, name: String, args: JSONObject): String {
         val svc = JarvisAccessibilityService.instance

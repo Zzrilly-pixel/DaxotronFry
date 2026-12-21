@@ -52,8 +52,12 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Jarvis settings"
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(24)) }
+        title = "DaxotronQa settings"
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setBackgroundColor(Color.parseColor("#080D17"))
+        }
 
         col.addView(label("AI provider"))
         providerSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, Provider.values().map { it.label }) }
@@ -70,7 +74,7 @@ class SettingsActivity : AppCompatActivity() {
             val l = current.keyLink
             if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
         } })
-        col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; Jarvis doesn't make any of them free."))
+        col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
         col.addView(label("Local server (Local provider only)"))
         localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); col.addView(localUrl)
         col.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
@@ -92,8 +96,8 @@ class SettingsActivity : AppCompatActivity() {
         col.addView(note("Classic voice is turn-by-turn (listen, think, speak) and uses Android's own speech services. Bengali needs a Bengali voice installed in Android's text-to-speech settings."))
 
         col.addView(label("Phone control"))
-        allow = SwitchCompat(this).apply { text = "Allow Jarvis to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
-        col.addView(note("Needs Jarvis turned on in Android Accessibility settings. Off by default."))
+        allow = SwitchCompat(this).apply { text = "Allow DaxotronQa to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
+        col.addView(note("Needs DaxotronQa turned on in Android Accessibility settings. Off by default."))
         col.addView(Button(this).apply { text = "Open Accessibility settings"; isAllCaps = false; setOnClickListener { startActivity(PhoneTools.accessibilitySettingsIntent()) } })
         skip = SwitchCompat(this).apply { text = "Don't ask before delete / send / pay taps"; setTextColor(Color.WHITE); isChecked = Prefs.skipAllow }; col.addView(skip)
         col.addView(note("Not recommended. Money apps, password fields and password managers stay protected either way."))
@@ -108,7 +112,10 @@ class SettingsActivity : AppCompatActivity() {
         col.addView(label("History"))
         col.addView(Button(this).apply { text = "Clear conversation history"; isAllCaps = false; setOnClickListener { History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show() } })
 
-        setContentView(ScrollView(this).apply { addView(col) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#080D17"))
+            addView(col)
+        })
 
         providerSpin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {

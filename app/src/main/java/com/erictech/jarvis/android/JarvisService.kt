@@ -10,9 +10,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.erictech.jarvis.android.control.PhoneTools
@@ -25,6 +31,7 @@ import com.erictech.jarvis.android.core.ToolCall
 import com.erictech.jarvis.android.live.GeminiLive
 import com.erictech.jarvis.android.screen.ScreenCapturer
 import com.erictech.jarvis.android.ui.MainActivity
+import com.erictech.jarvis.android.ui.OrbView
 import com.erictech.jarvis.android.voice.ClassicVoice
 import com.erictech.jarvis.android.voice.MicStreamer
 import com.erictech.jarvis.android.voice.PcmPlayer
@@ -82,6 +89,13 @@ class JarvisService : Service() {
     private var mic: MicStreamer? = null
     private var player: PcmPlayer? = null
     private val toolJobs = HashMap<String, Job>()
+    private var floatingOrb: OrbView? = null
+    private var floatingOrbParams: WindowManager.LayoutParams? = null
+    private var floatingOrbStartX = 0
+    private var floatingOrbStartY = 0
+    private var floatingTouchX = 0f
+    private var floatingTouchY = 0f
+    private var floatingDragged = false
 
     // classic voice
     private var conversing = false
@@ -96,7 +110,7 @@ class JarvisService : Service() {
         voice = ClassicVoice(this) { Hub.notice(it) }
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Jarvis live session", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "DaxotronQa live session", NotificationManager.IMPORTANCE_LOW))
         }
     }
 
@@ -123,6 +137,7 @@ class JarvisService : Service() {
 
     override fun onDestroy() {
         stopScreen(null); stopLive(); voice?.shutdown(); voice = null
+        removeFloatingOrb()
         scope.cancel()
         Hub.status("off", "off", "")
         super.onDestroy()
@@ -152,12 +167,12 @@ class JarvisService : Service() {
         val sharing = capturer != null
         val paused = capturer?.isPaused == true
         val title = when {
-            sharing && !paused && live != null -> "Jarvis is live: sharing your screen and listening"
-            sharing && !paused -> "Jarvis can see your screen"
+            sharing && !paused && live != null -> "DaxotronQa is live: sharing your screen and listening"
+            sharing && !paused -> "DaxotronQa can see your screen"
             sharing -> "Screen sharing is paused"
-            live != null -> "Jarvis is listening (live voice)"
-            conversing -> "Jarvis is in conversation"
-            else -> "Jarvis is working"
+            live != null -> "DaxotronQa is listening (live voice)"
+            conversing -> "DaxotronQa is in conversation"
+            else -> "DaxotronQa is working"
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL)
@@ -170,8 +185,10 @@ class JarvisService : Service() {
 
     private fun refresh() {
         if (!micInUse() && !screenOn() && !busy) {
+            removeFloatingOrb()
             stopForeground(true); stopSelf(); return
         }
+        syncFloatingOrb()
         promote()
     }
 
@@ -187,6 +204,90 @@ class JarvisService : Service() {
         val screen = when { capturer == null -> "off"; capturer?.isPaused == true -> "paused"; else -> "active" }
         Hub.status(voiceState, screen, detail)
         (getSystemService(NotificationManager::class.java)).notify(NOTE_ID, notification())
+        syncFloatingOrb()
+    }
+
+    private fun syncFloatingOrb() {
+        val active = screenOn() || micInUse()
+        if (!active || !Settings.canDrawOverlays(this)) {
+            removeFloatingOrb()
+            return
+        }
+        val existing = floatingOrb
+        val params = floatingOrbParams
+        if (existing != null && params != null) {
+            existing.setState(orbState())
+            return
+        }
+
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val size = (64 * resources.displayMetrics.density).toInt()
+        val layout = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (12 * resources.displayMetrics.density).toInt()
+            y = (120 * resources.displayMetrics.density).toInt()
+        }
+        val orb = OrbView(this).apply {
+            contentDescription = "DaxotronQa is active. Tap to return to the app."
+            setState(orbState())
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        floatingOrbStartX = layout.x
+                        floatingOrbStartY = layout.y
+                        floatingTouchX = event.rawX
+                        floatingTouchY = event.rawY
+                        floatingDragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - floatingTouchX).toInt()
+                        val dy = (event.rawY - floatingTouchY).toInt()
+                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > 8) floatingDragged = true
+                        if (floatingDragged) {
+                            layout.x = (floatingOrbStartX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - size).coerceAtLeast(0))
+                            layout.y = (floatingOrbStartY + dy).coerceIn(0, (resources.displayMetrics.heightPixels - size).coerceAtLeast(0))
+                            wm.updateViewLayout(view, layout)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!floatingDragged) {
+                            val open = Intent(this@JarvisService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            startActivity(open)
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        wm.addView(orb, layout)
+        floatingOrb = orb
+        floatingOrbParams = layout
+    }
+
+    private fun orbState(): String = when {
+        live != null -> "live:${live?.state ?: "listening"}"
+        busy -> "thinking"
+        voice?.isSpeaking == true -> "speaking"
+        listening || conversing -> "listening"
+        screenOn() -> "connecting"
+        else -> "off"
+    }
+
+    private fun removeFloatingOrb() {
+        val orb = floatingOrb ?: return
+        floatingOrb = null
+        floatingOrbParams = null
+        (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(orb)
     }
 
     private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -202,7 +303,7 @@ class JarvisService : Service() {
                 scope.launch { stopScreen("Android ended screen sharing"); refresh() }
             }
             screenStarting = false
-            report("Screen sharing on. Jarvis only sees the screen while this notification is showing.")
+            report("Screen sharing on. DaxotronQa only sees the screen while this notification is showing.")
             startSampler()
         } catch (e: Exception) {
             screenStarting = false; capturer = null
@@ -284,7 +385,7 @@ class JarvisService : Service() {
         val l = live ?: return
         val job = scope.launch {
             val results = calls.map { c ->
-                Hub.notice("Jarvis: ${c.name}")
+                Hub.notice("DaxotronQa: ${c.name}")
                 val r = try { PhoneTools.run(applicationContext, c.name, c.args) } catch (e: Exception) { "Tool error: ${e.message}" }
                 Triple(c.id, c.name, r)
             }
@@ -334,7 +435,7 @@ class JarvisService : Service() {
         busy = true; report("Thinking...")
         scope.launch {
             val frame = capturer?.takeIf { !it.isPaused }?.let { c -> kotlinx.coroutines.withContext(Dispatchers.Default) { c.latestJpeg() } }
-            val answer = agent.ask(text, frame) { step -> Hub.notice("Jarvis: $step") }
+            val answer = agent.ask(text, frame) { step -> Hub.notice("DaxotronQa: $step") }
             busy = false
             Hub.caption("jarvis", answer, true)
             if (voice == null) return@launch

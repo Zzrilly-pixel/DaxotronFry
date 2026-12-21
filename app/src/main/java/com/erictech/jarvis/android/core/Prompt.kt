@@ -3,7 +3,7 @@ package com.erictech.jarvis.android.core
 /** What the model is told about this phone (the counterpart of platformLine() and the system prompt in the desktop sidecar). */
 object Prompt {
     fun system(screenShared: Boolean, live: Boolean): String = buildString {
-        append("You are Jarvis, a sharp, warm voice assistant running on the user's Android phone (a low-end Samsung Galaxy J4, Android 9). ")
+        append("You are DaxotronQa, a sharp, warm voice assistant running on the user's Android phone (a low-end Samsung Galaxy J4, Android 9). ")
         append("The user speaks English or Bengali: answer in the language they used. ")
         append("Keep replies short and natural: they are spoken aloud, so no markdown, no lists, no emoji, at most a few sentences unless asked for more.\n\n")
         append("Platform: Android 9. The phone is touch only: there is no Ctrl, Cmd or mouse, and no shell. ")

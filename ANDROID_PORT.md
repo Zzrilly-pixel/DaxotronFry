@@ -2,7 +2,8 @@
 
 Status: **the Android project has a standard Gradle module layout.** The JVM unit-test sources are included for
 `Safety.kt` and `LiveParser.kt`; the GitHub Actions workflow runs unit tests and builds the debug APK. Device testing is
-still required.
+still required. The Android application ID is `com.Daxotron.ggOmor1000.Dev`; this installs as a separate app from older
+Jarvis builds, and Android will not automatically transfer their saved settings or history.
 
 ## 1. Audit of the original (EricTechPro/jarvis, v0.2.12, AGPL-3.0)
 - Tauri 2 desktop shell (Rust, `showcase/tauri/src-tauri`, ~3.5k lines in `src/`) + web UI (`showcase/jarvis`, overlay/notch/ink/glass for desktop windows).
@@ -31,7 +32,7 @@ Ported faithfully: Gemini Live protocol and session-resumption logic (`live.mjs`
 - Gemini Live voice: 16 kHz mic in (echo cancellation if the phone offers it), 24 kHz out, server VAD, true barge-in, tool calls, reconnect via resumption handle.
 - Live Screen: consent dialog -> Android's own capture dialog -> foreground service with persistent notification (Pause/Resume/Stop). Frames: downscaled (default 640 px), JPEG q50, sent only when the screen changed, sampler backs off when idle. Pause detaches the capture surface. Stops on Stop, "Stop everything", or when Android ends the projection.
 - Phone control tools: `read_screen, tap, tap_at, type_text, scroll, press_key, open_app, open_url, wait`. Off until "Allow Jarvis to act" is on AND the Accessibility service is enabled. Yes/No box (accessibility overlay) for risky taps; never types into password fields; never operates itself, terminals, password managers, package installer; asks in money apps (bKash, Nagad, Rocket, Google Pay...).
-- UI: orb, status, transcript (persisted history), Talk / Live voice / Live Screen / Pause / Stop, typed input, settings (provider, model, key, Live model/voice, language en/bn/auto, rate, pitch, safety switches, frame cost).
+- UI: dark card-based DaxotronQa home screen, animated orb, session status, transcript (persisted history), Talk / Live voice / Live Screen / Pause / Stop, typed input, and settings (provider, model, key, Live model/voice, language en/bn/auto, rate, pitch, safety switches, frame cost). During voice or screen-share sessions, an optional movable floating orb stays above other apps; Android's "Display over other apps" access is requested only when starting a session and can be declined.
 
 ## 4. Honest limitations
 - **Classic voice is turn-based**, not full duplex. Tapping Talk interrupts speech. Real barge-in only in Live mode; use headphones if the phone has no echo cancellation.
@@ -54,9 +55,9 @@ Ported faithfully: Gemini Live protocol and session-resumption logic (`live.mjs`
 **Cloud build:** push the repo to GitHub -> Actions -> "Android APK" (runs on push to `android/**`, or "Run workflow") -> download artifact `jarvis-android-debug-apk` (zip containing `app-debug.apk`).
 **Local:** JDK 17 + Android SDK 34, `./gradlew testDebugUnitTest assembleDebug`.
 
-**Install on the J4 (no PC):** open the artifact link on the phone's browser (GitHub app/Chrome), unzip with Files by Google or My Files, tap `app-debug.apk`, allow "Install unknown apps" for that app when asked, install. Open Jarvis:
+**Install on the J4 (no PC):** open the artifact link on the phone's browser (GitHub app/Chrome), unzip with Files by Google or My Files, tap `app-debug.apk`, allow "Install unknown apps" for that app when asked, install. Open DaxotronQa:
 1. Settings -> choose provider, paste key (Gemini key is free to create at aistudio.google.com/apikey; usage limits apply).
-2. Allow microphone. Tap **Talk** (classic) or **Live voice** (Gemini Live).
+2. Allow microphone. Tap **Talk** (classic) or **Live voice** (Gemini Live). Allow "Display over other apps" if you want the floating orb.
 3. Phone control (optional): Settings -> turn on "Allow Jarvis to act on my phone" -> Open Accessibility settings -> Jarvis -> turn on.
 4. **Start Live Screen** -> read the dialog -> Android's capture prompt -> Start now. A notification shows while sharing; Pause/Stop there or in the app.
 

@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Opening other apps by name (Android 11+ hides them from the package list unless declared). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
@@ -37,7 +38,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.Jarvis">
+        android:theme="@style/Theme.DaxotronQa">
 
         <activity
             android:name=".ui.MainActivity"

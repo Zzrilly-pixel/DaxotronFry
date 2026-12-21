@@ -84,7 +84,7 @@ class ClassicVoice(private val ctx: Context, private val notice: (String) -> Uni
                 stopListening()
                 when (code) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> result(null)
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> error("Microphone permission is off for Jarvis.")
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> error("Microphone permission is off for DaxotronQa.")
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
                         error("Speech recognition needs an internet connection (or an offline language pack).")
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> error("Speech recognition is busy. Try again in a moment.")

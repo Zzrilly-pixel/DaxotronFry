@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.erictech.jarvis.android"
+        applicationId = "com.Daxotron.ggOmor1000.Dev"
         // Android 9 = API 28. Pure JVM code, no native libraries: one APK runs on armeabi-v7a and arm64-v8a alike.
         minSdk = 28
         // 33 on purpose: Android 14's foreground-service-type rules apply to apps that target 34, and the target phone runs 9.
