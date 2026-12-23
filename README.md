@@ -13,6 +13,7 @@ support Android 9 to latest
 1. Google Gemini api key
 2. mobile accessibility allow
 3. 
-## new edition of DaxotronG 
+## new edition of DaxotronSD
+and this is a Unique Edition 
 
 ## please support us on YouTube by subscribing 
