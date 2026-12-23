@@ -22,13 +22,20 @@ import com.erictech.jarvis.android.control.PhoneTools
 import com.erictech.jarvis.android.core.History
 import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.Provider
+import com.erictech.jarvis.android.core.ProviderError
+import com.erictech.jarvis.android.core.ProviderFactory
+import com.erictech.jarvis.android.core.Turn
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var providerSpin: Spinner
     private lateinit var model: EditText
     private lateinit var key: EditText
     private lateinit var keyState: TextView
+    private lateinit var baseUrl: EditText
     private lateinit var localUrl: EditText
+    private lateinit var custom: EditText
+    private lateinit var maxTokens: EditText
+    private lateinit var temperature: EditText
     private lateinit var liveModel: EditText
     private lateinit var liveVoice: EditText
     private lateinit var langSpin: Spinner
@@ -39,6 +46,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var skip: SwitchCompat
     private lateinit var intervalSpin: Spinner
     private lateinit var qualitySpin: Spinner
+    private lateinit var ghToken: EditText
+    private lateinit var ghState: TextView
+    private lateinit var ghRepo: EditText
+    private lateinit var ghBranch: EditText
+    private lateinit var ghWrite: SwitchCompat
     private var current = Prefs.provider
 
     private val langs = listOf("" to "Automatic (follows the phone; Bengali text is detected)", "en-US" to "English", "bn-BD" to "Bengali (বাংলা)")
@@ -75,9 +87,30 @@ class SettingsActivity : AppCompatActivity() {
             if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
         } })
         col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
+        col.addView(Button(this).apply { text = "Test connection"; isAllCaps = false; setOnClickListener { testConnection() } })
+
+        col.addView(label("Custom endpoint (optional)"))
+        baseUrl = edit("leave blank to use the provider's default"); col.addView(baseUrl)
+        col.addView(note("Advanced / self-hosting: send this provider to a proxy, gateway or self-hosted server. Applies to whichever provider is selected above."))
+
         col.addView(label("Local server (Local provider only)"))
         localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); col.addView(localUrl)
         col.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
+
+        col.addView(label("Customization"))
+        custom = EditText(this).apply {
+            hint = "Extra instructions for DaxotronQa (optional)"; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE)
+            setText(Prefs.customInstructions); minLines = 2; maxLines = 5
+            background = null; setPadding(0, dp(6), 0, dp(6))
+        }; col.addView(custom)
+        col.addView(note("Added to DaxotronQa's standing instructions, e.g. 'always answer in Bengali' or 'call me boss'."))
+        col.addView(label("Max reply length (tokens, 0 = provider default)"))
+        maxTokens = edit("0"); maxTokens.inputType = InputType.TYPE_CLASS_NUMBER
+        maxTokens.setText(Prefs.maxTokens.takeIf { it > 0 }?.toString() ?: ""); col.addView(maxTokens)
+        col.addView(label("Temperature (-1 = provider default, 0-2)"))
+        temperature = edit("-1"); temperature.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        temperature.setText(Prefs.temperature.takeIf { it >= 0f }?.toString() ?: ""); col.addView(temperature)
+        col.addView(note("Lower = more focused, higher = more creative. Leave blank/-1 to let the provider decide."))
 
         col.addView(label("Live voice (Gemini Live)"))
         liveModel = edit("Live model"); liveModel.setText(Prefs.liveModel); col.addView(liveModel)
@@ -109,6 +142,23 @@ class SettingsActivity : AppCompatActivity() {
         qualitySpin.setSelection(qualities.indexOfFirst { it.first == Prefs.frameMaxDim }.coerceAtLeast(0)); col.addView(qualitySpin)
         col.addView(note("Live mode only sends a picture when the screen visibly changed, and slows down when nothing changes."))
 
+        col.addView(label("GitHub"))
+        ghToken = edit("personal access token").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        col.addView(ghToken)
+        ghState = note(""); col.addView(ghState)
+        col.addView(Button(this).apply { text = "Save token & load my repositories"; isAllCaps = false; setOnClickListener {
+            val t = ghToken.text.toString().trim()
+            if (t.isNotEmpty() && !Prefs.setGithubToken(t)) { Toast.makeText(this@SettingsActivity, "Couldn't save the token: secure storage unavailable.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            Toast.makeText(this@SettingsActivity, if (Prefs.hasGithubToken()) "Token saved. Opening the GitHub workspace." else "No token saved yet.", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this@SettingsActivity, GitHubActivity::class.java))
+        } })
+        col.addView(note("Create a token at github.com/settings/tokens: classic with the 'repo' scope, or a fine-grained token with Contents read & write. It is stored encrypted and only ever sent to GitHub."))
+        ghRepo = edit("owner/name"); ghRepo.setText(Prefs.githubRepo); col.addView(ghRepo)
+        ghBranch = edit("branch (blank = the repo's default)"); ghBranch.setText(Prefs.githubBranch); col.addView(ghBranch)
+        ghWrite = SwitchCompat(this).apply { text = "Allow DaxotronQa to write to this repository"; setTextColor(Color.WHITE); isChecked = Prefs.githubAllowWrite }; col.addView(ghWrite)
+        col.addView(note("Off by default. When on, DaxotronQa can commit its fixes to a branch (never a force push). You can still review every change in the workspace."))
+        col.addView(Button(this).apply { text = "Open GitHub workspace"; isAllCaps = false; setOnClickListener { startActivity(Intent(this@SettingsActivity, GitHubActivity::class.java)) } })
+
         col.addView(label("History"))
         col.addView(Button(this).apply { text = "Clear conversation history"; isAllCaps = false; setOnClickListener { History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show() } })
 
@@ -124,11 +174,17 @@ class SettingsActivity : AppCompatActivity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         loadProviderFields()
+        ghState.text = when {
+            Prefs.hasGithubToken() -> "A token is saved (hidden). Paste a new one to replace it."
+            Prefs.secretError != null -> Prefs.secretError
+            else -> "No token saved yet."
+        }
     }
 
     private fun loadProviderFields() {
         model.setText(Prefs.model(current))
         key.setText("")
+        baseUrl.setText(Prefs.baseUrlOverride(current))
         keyState.text = when {
             current == Provider.LOCAL -> "No key needed for most local servers (optional)."
             Prefs.apiKey(current).isNotBlank() -> "A key is saved (hidden). Paste a new one to replace it."
@@ -139,8 +195,30 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun saveProviderFields() {
         Prefs.setModel(current, model.text.toString())
+        Prefs.setBaseUrl(current, baseUrl.text.toString())
         val k = key.text.toString().trim()
         if (k.isNotEmpty() && !Prefs.setApiKey(current, k)) Toast.makeText(this, "Couldn't save the key: secure storage unavailable.", Toast.LENGTH_LONG).show()
+    }
+
+    /** Sends a tiny message to the chosen provider so the user can tell if the key, endpoint and network work. */
+    private fun testConnection() {
+        saveProviderFields()
+        Prefs.provider = current
+        val p = current
+        val (chat, err) = ProviderFactory.create(p)
+        if (chat == null) { Toast.makeText(this, err ?: "No provider set up.", Toast.LENGTH_LONG).show(); return }
+        Toast.makeText(this, "Testing ${p.label}...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val message = try {
+                val reply = chat.complete("You are a connectivity test.", listOf(Turn.User("Reply with the single word: ready")), emptyList())
+                "Connected to ${p.label}. It replied: \"${reply.text.take(80)}\""
+            } catch (e: ProviderError) {
+                "Failed: ${e.message}"
+            } catch (e: Exception) {
+                "Failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+        }.start()
     }
 
     override fun onPause() {
@@ -157,6 +235,14 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.skipAllow = skip.isChecked
         Prefs.frameIntervalMs = intervals[intervalSpin.selectedItemPosition].first
         Prefs.frameMaxDim = qualities[qualitySpin.selectedItemPosition].first
+        Prefs.customInstructions = custom.text.toString()
+        Prefs.maxTokens = maxTokens.text.toString().trim().toIntOrNull() ?: 0
+        Prefs.temperature = temperature.text.toString().trim().toFloatOrNull() ?: -1f
+        Prefs.githubRepo = ghRepo.text.toString()
+        Prefs.githubBranch = ghBranch.text.toString()
+        Prefs.githubAllowWrite = ghWrite.isChecked
+        val gt = ghToken.text.toString().trim()
+        if (gt.isNotEmpty() && !Prefs.setGithubToken(gt)) Toast.makeText(this, "Couldn't save the GitHub token: secure storage unavailable.", Toast.LENGTH_LONG).show()
         super.onPause()
     }
 }

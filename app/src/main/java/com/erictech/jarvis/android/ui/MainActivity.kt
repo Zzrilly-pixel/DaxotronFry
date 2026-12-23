@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         })
         brand.addView(label("YOUR POCKET AI COMPANION", MUTED, 10f))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(button("GitHub", PANEL) { startActivity(Intent(this, GitHubActivity::class.java)) }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         header.addView(button("Settings", PANEL) { startActivity(Intent(this, SettingsActivity::class.java)) })
         root.addView(header)
 

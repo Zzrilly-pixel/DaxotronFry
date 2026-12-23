@@ -6,12 +6,36 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
 
-/** Providers the original Jarvis offered (Gemini, Claude, ChatGPT/OpenAI, local models through an OpenAI-style server). */
-enum class Provider(val id: String, val label: String, val defaultModel: String, val keyLink: String) {
-    GEMINI("gemini", "Google Gemini", "gemini-2.5-flash", "https://aistudio.google.com/apikey"),
-    ANTHROPIC("anthropic", "Anthropic Claude", "claude-sonnet-4-5", "https://platform.claude.com/settings/keys"),
-    OPENAI("openai", "OpenAI", "gpt-4o-mini", "https://platform.openai.com/api-keys"),
-    LOCAL("local", "Local (Ollama / LM Studio)", "llama3.2-vision", "");
+/** How a provider's HTTP API is shaped: Gemini has its own schema, Claude its own, everything else is OpenAI-style. */
+enum class ProviderKind { GEMINI, ANTHROPIC, OPENAI }
+
+/**
+ * Every provider DaxotronQa can talk to with the user's own key. Gemini and Claude keep their native wire formats;
+ * every other entry speaks the OpenAI-compatible /chat/completions API, so a new OpenAI-style service only needs a
+ * line here. [baseUrl] is the default endpoint; the user can override it per provider in Settings (self-hosted or
+ * proxied endpoints). "Local" points at an OpenAI-compatible server on the user's own network.
+ */
+enum class Provider(
+    val id: String,
+    val label: String,
+    val defaultModel: String,
+    val keyLink: String,
+    val kind: ProviderKind = ProviderKind.OPENAI,
+    val baseUrl: String = "",
+) {
+    GEMINI("gemini", "Google Gemini", "gemini-2.5-flash", "https://aistudio.google.com/apikey", ProviderKind.GEMINI),
+    ANTHROPIC("anthropic", "Anthropic Claude", "claude-sonnet-4-5", "https://platform.claude.com/settings/keys", ProviderKind.ANTHROPIC),
+    OPENAI("openai", "OpenAI", "gpt-4o-mini", "https://platform.openai.com/api-keys", baseUrl = "https://api.openai.com/v1"),
+    OPENROUTER("openrouter", "OpenRouter (many models, one key)", "openai/gpt-4o-mini", "https://openrouter.ai/keys", baseUrl = "https://openrouter.ai/api/v1"),
+    GROQ("groq", "Groq (very fast)", "llama-3.3-70b-versatile", "https://console.groq.com/keys", baseUrl = "https://api.groq.com/openai/v1"),
+    DEEPSEEK("deepseek", "DeepSeek", "deepseek-chat", "https://platform.deepseek.com/api_keys", baseUrl = "https://api.deepseek.com/v1"),
+    XAI("xai", "xAI Grok", "grok-2-latest", "https://console.x.ai", baseUrl = "https://api.x.ai/v1"),
+    MISTRAL("mistral", "Mistral", "mistral-large-latest", "https://console.mistral.ai/api-keys", baseUrl = "https://api.mistral.ai/v1"),
+    TOGETHER("together", "Together AI", "meta-llama/Llama-3.3-70B-Instruct-Turbo", "https://api.together.xyz/settings/api-keys", baseUrl = "https://api.together.xyz/v1"),
+    FIREWORKS("fireworks", "Fireworks AI", "accounts/fireworks/models/llama-v3p3-70b-instruct", "https://fireworks.ai/account/api-keys", baseUrl = "https://api.fireworks.ai/inference/v1"),
+    CEREBRAS("cerebras", "Cerebras", "llama-3.3-70b", "https://cloud.cerebras.ai", baseUrl = "https://api.cerebras.ai/v1"),
+    PERPLEXITY("perplexity", "Perplexity (Sonar)", "sonar", "https://www.perplexity.ai/settings/api", baseUrl = "https://api.perplexity.ai"),
+    LOCAL("local", "Local (Ollama / LM Studio / any OpenAI server)", "llama3.2-vision", "");
 
     companion object {
         fun of(id: String?): Provider = values().firstOrNull { it.id == id } ?: GEMINI
@@ -55,6 +79,16 @@ object Prefs {
     }
     fun hasKey(p: Provider) = p == Provider.LOCAL || apiKey(p).isNotBlank()
 
+    // ---- GitHub (the "add a repository" feature) ----
+    /** A GitHub token (personal or fine-grained, needs Contents read/write for writes). Stored encrypted, like API keys. */
+    fun githubToken(): String = secret?.getString("github_token", "") ?: ""
+    fun setGithubToken(t: String): Boolean {
+        val s = secret ?: return false
+        s.edit().putString("github_token", t.trim()).apply()
+        return true
+    }
+    fun hasGithubToken() = githubToken().isNotBlank()
+
     // ---- settings ----
     var provider: Provider
         get() = Provider.of(plain.getString("provider", Provider.GEMINI.id))
@@ -67,6 +101,40 @@ object Prefs {
     var localBaseUrl: String
         get() = plain.getString("local_url", "http://192.168.0.10:11434/v1") ?: ""
         set(v) = plain.edit().putString("local_url", v.trim()).apply()
+
+    /** Custom endpoint override for a provider; blank means use the provider's built-in [Provider.baseUrl]. */
+    fun baseUrl(p: Provider): String {
+        val override = plain.getString("baseurl_${p.id}", "") ?: ""
+        if (override.isNotBlank()) return override
+        return if (p == Provider.LOCAL) localBaseUrl else p.baseUrl
+    }
+    fun setBaseUrl(p: Provider, v: String) = plain.edit().putString("baseurl_${p.id}", v.trim()).apply()
+    fun baseUrlOverride(p: Provider): String = plain.getString("baseurl_${p.id}", "") ?: ""
+
+    /** Extra behaviour knobs (customization): 0 tokens / -1 temperature mean "leave it to the provider". */
+    var maxTokens: Int
+        get() = plain.getInt("max_tokens", 0)
+        set(v) = plain.edit().putInt("max_tokens", v.coerceIn(0, 100000)).apply()
+    var temperature: Float
+        get() = plain.getFloat("temperature", -1f)
+        set(v) = plain.edit().putFloat("temperature", v.coerceIn(-1f, 2f)).apply()
+    /** Free-text instructions appended to the system prompt, so the user can shape how DaxotronQa behaves. */
+    var customInstructions: String
+        get() = plain.getString("custom_instructions", "") ?: ""
+        set(v) = plain.edit().putString("custom_instructions", v.trim()).apply()
+
+    /** The repository the user works on, as "owner/name". Blank until they add one. */
+    var githubRepo: String
+        get() = plain.getString("github_repo", "") ?: ""
+        set(v) = plain.edit().putString("github_repo", v.trim()).apply()
+    /** Working branch for GitHub reads/writes; blank means the repository's default branch. */
+    var githubBranch: String
+        get() = plain.getString("github_branch", "") ?: ""
+        set(v) = plain.edit().putString("github_branch", v.trim()).apply()
+    /** Whether DaxotronQa may commit to the repository. Off until the user turns it on (default matches the app's caution). */
+    var githubAllowWrite: Boolean
+        get() = plain.getBoolean("github_write", false)
+        set(v) = plain.edit().putBoolean("github_write", v).apply()
 
     /** Gemini Live model. Default is the name the original Jarvis uses (voicemode.mjs); editable if Google renames it. */
     var liveModel: String

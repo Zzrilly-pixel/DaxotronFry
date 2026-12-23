@@ -4,11 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import com.erictech.jarvis.android.core.GitHub
 import com.erictech.jarvis.android.core.Prefs
+import com.erictech.jarvis.android.core.ProviderError
 import com.erictech.jarvis.android.core.Safety
 import com.erictech.jarvis.android.core.Safety.Level
 import com.erictech.jarvis.android.core.ToolDecl
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -36,6 +40,19 @@ object PhoneTools {
         ToolDecl("open_app", "Open an installed app by name (e.g. \"YouTube\", \"Notes\", \"Chrome\").", obj("name" to "The app's name as on the home screen", required = listOf("name"))),
         ToolDecl("open_url", "Open a web link (http or https) in the phone's browser.", obj("url" to "The full address", required = listOf("url"))),
         ToolDecl("wait", "Wait a moment for an app or page to load (at most 5 seconds).", obj("seconds" to "number:1-5")),
+
+        // ---- GitHub: the "add your repository" tools. Reads work once a token is saved; writes need the user's switch. ----
+        ToolDecl("github_list_repos", "List the user's GitHub repositories (as owner/name) using their saved token. Use it to help them pick a repository.", obj()),
+        ToolDecl("github_repo_info", "Show a GitHub repository's description, default branch, language and stars. repo is \"owner/name\" (optional; defaults to the one saved in Settings).", obj("repo" to "owner/name (optional)", "branch" to "branch (optional)")),
+        ToolDecl("github_list_files", "List every file path in a GitHub repository. Call this before reading or editing so you use exact paths.", obj("repo" to "owner/name (optional)", "branch" to "branch (optional)")),
+        ToolDecl("github_read_file", "Read a text file from a GitHub repository. Read the file before changing it.", obj("path" to "The file's path inside the repo", "repo" to "owner/name (optional)", "branch" to "branch (optional)", required = listOf("path"))),
+        ToolDecl("github_search_code", "Search for text inside a GitHub repository and get the matching file paths.", obj("query" to "What to search for", "repo" to "owner/name (optional)", required = listOf("query"))),
+        ToolDecl("github_list_commits", "List recent commits in a GitHub repository, optionally for a single file. Useful to see how a file changed.", obj("repo" to "owner/name (optional)", "path" to "file path (optional)", "branch" to "branch (optional)")),
+        ToolDecl("github_list_issues", "List open or closed issues in a GitHub repository.", obj("repo" to "owner/name (optional)", "state" to "open, closed or all (default open)")),
+        ToolDecl("github_write_file", "Create or replace a file in a GitHub repository (one commit). Read the file first, then send the COMPLETE new content, never a fragment. Needs the writing switch on in Settings > GitHub.", obj("path" to "The file's path inside the repo", "content" to "The complete new file content", "message" to "Commit message (optional)", "repo" to "owner/name (optional)", "branch" to "branch (optional)", required = listOf("path", "content"))),
+        ToolDecl("github_delete_file", "Delete a file from a GitHub repository (one commit). Needs the writing switch on in Settings > GitHub.", obj("path" to "The file path to delete", "message" to "Commit message (optional)", "repo" to "owner/name (optional)", "branch" to "branch (optional)", required = listOf("path"))),
+        ToolDecl("github_create_branch", "Create a new branch in a GitHub repository, from another branch or the default branch.", obj("name" to "The new branch name", "from" to "Branch to copy (optional)", "repo" to "owner/name (optional)", required = listOf("name"))),
+        ToolDecl("github_create_pr", "Open a pull request in a GitHub repository from a head branch into a base branch. Good after committing a fix on a new branch.", obj("title" to "Pull request title", "head" to "The branch holding the changes", "base" to "Branch to merge into (optional)", "body" to "Description (optional)", "repo" to "owner/name (optional)", required = listOf("title", "head"))),
     )
 
     private fun noService() =
@@ -99,7 +116,88 @@ object PhoneTools {
                     "Opened the link."
                 } catch (e: Exception) { "Couldn't open the link: ${e.message}" }
             }
-            else -> "Unknown tool \"$name\"."
+            else -> if (name.startsWith("github_")) githubRun(name, args) else "Unknown tool \"$name\"."
+        }
+    }
+
+    /** GitHub tool bodies; run off the main thread because they make network calls. Never throws. */
+    private suspend fun githubRun(name: String, a: JSONObject): String = withContext(Dispatchers.IO) {
+        if (!GitHub.isConfigured()) return@withContext "GitHub isn't connected yet: add a personal access token in Settings > GitHub."
+        val write = name in setOf("github_write_file", "github_delete_file", "github_create_branch", "github_create_pr")
+        if (write && !Prefs.githubAllowWrite) {
+            return@withContext "Writing to GitHub is off. Ask the user to turn on \"Allow DaxotronQa to write to this repository\" in Settings > GitHub, then try again."
+        }
+        try {
+            when (name) {
+                "github_list_repos" -> GitHub.listRepos().let {
+                    if (it.isEmpty()) "No repositories are visible to this token." else "Repositories:\n" + it.joinToString("\n")
+                }
+                "github_repo_info" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val info = GitHub.repoInfo(o, r)
+                    buildString {
+                        append(info.optString("full_name")).append(" (default branch: ").append(info.optString("default_branch")).append(")\n")
+                        info.optString("description").takeIf { it.isNotBlank() }?.let { append(it).append("\n") }
+                        append("Language: ").append(info.optString("language", "?")).append(" · Stars: ").append(info.optInt("stargazers_count"))
+                            .append(" · Private: ").append(info.optBoolean("private"))
+                    }
+                }
+                "github_list_files" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val files = GitHub.tree(o, r, a.optString("branch"))
+                    if (files.isEmpty()) "No files found." else
+                        "Files (${files.size}):\n" + files.take(400).joinToString("\n") + if (files.size > 400) "\n[... ${files.size - 400} more]" else ""
+                }
+                "github_read_file" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val path = a.optString("path")
+                    "Contents of $path:\n\n" + GitHub.readFile(o, r, path, a.optString("branch"))
+                }
+                "github_search_code" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val hits = GitHub.searchCode(o, r, a.optString("query"))
+                    if (hits.isEmpty()) "No matches." else "Matches:\n" + hits.joinToString("\n")
+                }
+                "github_list_commits" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val cs = GitHub.commits(o, r, a.optString("path").ifBlank { null }, a.optString("branch").ifBlank { null })
+                    if (cs.isEmpty()) "No commits found." else cs.joinToString("\n") {
+                        "${it.optString("sha")} · ${it.optString("date").take(10)} · ${it.optString("author")}: ${it.optString("message")}"
+                    }
+                }
+                "github_list_issues" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val iss = GitHub.listIssues(o, r, a.optString("state").ifBlank { "open" })
+                    if (iss.isEmpty()) "No issues." else iss.joinToString("\n") { "#${it.optInt("number")} [${it.optString("state")}] ${it.optString("title")}" }
+                }
+                "github_write_file" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val path = a.optString("path")
+                    val res = GitHub.writeFile(o, r, path, a.optString("content"), a.optString("message").ifBlank { "Update $path" }, a.optString("branch").ifBlank { null })
+                    "Committed $path to $o/$r (${res.optJSONObject("commit")?.optString("sha")?.take(10).orEmpty()})."
+                }
+                "github_delete_file" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val path = a.optString("path")
+                    GitHub.deleteFile(o, r, path, a.optString("message").ifBlank { "Delete $path" }, a.optString("branch").ifBlank { null })
+                    "Deleted $path from $o/$r."
+                }
+                "github_create_branch" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val res = GitHub.createBranch(o, r, a.optString("name"), a.optString("from").ifBlank { null })
+                    "Created branch ${res.optString("ref").removePrefix("refs/heads/")} in $o/$r."
+                }
+                "github_create_pr" -> {
+                    val (o, r) = GitHub.resolveRepo(a.optString("repo"), null)
+                    val res = GitHub.createPullRequest(o, r, a.optString("title"), a.optString("head"), a.optString("base").ifBlank { null }, a.optString("body").ifBlank { null })
+                    "Opened pull request #${res.optInt("number")}: ${res.optString("html_url")}"
+                }
+                else -> "Unknown GitHub tool \"$name\"."
+            }
+        } catch (e: ProviderError) {
+            "GitHub: ${e.message}"
+        } catch (e: Exception) {
+            "GitHub tool error: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 

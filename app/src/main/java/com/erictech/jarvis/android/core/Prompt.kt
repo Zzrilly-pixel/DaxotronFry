@@ -21,5 +21,14 @@ object Prompt {
             append("The user is not sharing their screen. If they ask about what's on it, you can read_screen (if phone control is on) or suggest they tap Live Screen.")
         }
         if (live) append("\nThis is a live voice call: answer quickly; the user may interrupt you at any time.")
+
+        if (Prefs.hasGithubToken()) {
+            append("\n\nGitHub: the user connected a repository and you have github_* tools. For any code task, list the files and read the file first, then send the COMPLETE new content when you write. ")
+            append("Writing is committed straight to the repository, so be careful and never guess a file's contents. Prefer committing a fix on a new branch and opening a pull request when the change is non-trivial. ")
+            val repo = Prefs.githubRepo
+            if (repo.isNotBlank()) append("The repository they're working on is $repo${Prefs.githubBranch.takeIf { it.isNotBlank() }?.let { " (branch $it)" } ?: ""}. ")
+        }
+
+        Prefs.customInstructions.takeIf { it.isNotBlank() }?.let { append("\n\nThe user's own standing instructions (follow them): $it") }
     }
 }

@@ -23,8 +23,8 @@ sealed class Turn {
 
 class Reply(val text: String, val calls: List<ToolCall>, val raw: Any? = null)
 
-/** kind: key | quota | network | blocked | other. Messages never contain the API key. */
-class ProviderError(val kind: String, message: String) : Exception(message)
+/** kind: key | quota | network | blocked | other. [code] carries the HTTP status when there was one. Messages never contain the API key. */
+class ProviderError(val kind: String, message: String, val code: Int = 0) : Exception(message)
 
 interface ChatProvider {
     /** Blocking: call from a background thread. Only the newest user image in [history] is sent. */
@@ -35,38 +35,59 @@ internal object Http {
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
-    fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
-        val b = Request.Builder().url(url).post(body.toString().toRequestBody(JSON))
+    /**
+     * Performs a request and returns (status, raw body). Throws [ProviderError] with kind "network" only when the
+     * request never reached the server; a transient connection failure is retried a couple of times first.
+     */
+    fun raw(method: String, url: String, headers: Map<String, String>, body: String? = null): Pair<Int, String> {
+        val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
-        try {
-            client.newCall(b.build()).execute().use { r ->
-                val text = r.body?.string() ?: ""
-                if (!r.isSuccessful) throw error(r.code, text)
-                return JSONObject(text)
-            }
-        } catch (e: ProviderError) {
-            throw e
-        } catch (e: IOException) {
-            throw ProviderError("network", "Network problem: ${e.message ?: e.javaClass.simpleName}")
-        } catch (e: org.json.JSONException) {
-            throw ProviderError("other", "The provider sent something I couldn't read.")
+        when (method.uppercase()) {
+            "GET" -> if (body == null) b.get() else b.method("GET", body.toRequestBody(JSON))
+            "HEAD" -> b.head()
+            // Everything else (POST/PUT/PATCH/DELETE) carries a body; GitHub needs a body even on DELETE.
+            else -> b.method(method.uppercase(), (body ?: "").toRequestBody(JSON))
         }
+        var last: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                client.newCall(b.build()).execute().use { r -> return r.code to (r.body?.string() ?: "") }
+            } catch (e: IOException) {
+                last = e
+                if (attempt < 3) try { Thread.sleep(400L * attempt) } catch (i: InterruptedException) { Thread.currentThread().interrupt(); break }
+            }
+        }
+        throw ProviderError("network", "Network problem: ${last?.message ?: last?.javaClass?.simpleName ?: "unreachable"}")
     }
 
-    private fun error(code: Int, body: String): ProviderError {
+    /** Same as [raw] but throws for a non-2xx status. Returns the body as text. */
+    fun request(method: String, url: String, headers: Map<String, String>, body: String? = null): String {
+        val (code, text) = raw(method, url, headers, body)
+        if (code !in 200..299) throw error(code, text)
+        return text
+    }
+
+    fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject = parse(request("POST", url, headers, body.toString()))
+
+    fun get(url: String, headers: Map<String, String> = emptyMap()): JSONObject = parse(request("GET", url, headers))
+
+    private fun parse(text: String): JSONObject = try { JSONObject(text) } catch (e: org.json.JSONException) { throw ProviderError("other", "The provider sent something I couldn't read.") }
+
+    fun error(code: Int, body: String): ProviderError {
         val msg = try {
             val o = JSONObject(body)
             val e = o.opt("error")
             when (e) { is JSONObject -> e.optString("message"); is String -> e; else -> "" }
         } catch (ex: Exception) { "" }.take(300)
         return when (code) {
-            401, 403 -> ProviderError("key", "The provider rejected the API key ($code). Check it in Settings.")
-            400 -> if (msg.contains("API key", true)) ProviderError("key", "The API key looks invalid.") else ProviderError("other", "Request error: $msg")
-            429 -> ProviderError("quota", "Rate limit or quota reached (429). Free allowances run out; try again later or check your plan.")
-            else -> ProviderError("other", "Provider error $code: $msg")
+            401, 403 -> ProviderError("key", "The provider rejected the API key ($code). Check it in Settings.", code)
+            400 -> if (msg.contains("API key", true)) ProviderError("key", "The API key looks invalid.", code) else ProviderError("other", "Request error: $msg", code)
+            429 -> ProviderError("quota", "Rate limit or quota reached (429). Free allowances run out; try again later or check your plan.", code)
+            else -> ProviderError("other", "Provider error $code: $msg", code)
         }
     }
 }
@@ -75,6 +96,20 @@ private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
 /** Only the last user turn that carries a picture keeps it: older frames would cost tokens for nothing. */
 private fun lastImageIndex(h: List<Turn>): Int = h.indexOfLast { it is Turn.User && it.imageJpeg != null }
+
+/** Gemini's generationConfig from the user's Settings knobs; null when they left everything at the provider default. */
+private fun generationConfig(): JSONObject? {
+    val g = JSONObject()
+    if (Prefs.temperature >= 0f) g.put("temperature", Prefs.temperature.toDouble())
+    if (Prefs.maxTokens > 0) g.put("maxOutputTokens", Prefs.maxTokens)
+    return if (g.length() == 0) null else g
+}
+
+/** Adds temperature / max_tokens to an OpenAI-style body when the user set them (defaults: leave it to the provider). */
+private fun tuneBody(body: JSONObject) {
+    if (Prefs.temperature >= 0f) body.put("temperature", Prefs.temperature.toDouble())
+    if (Prefs.maxTokens > 0) body.put("max_tokens", Prefs.maxTokens)
+}
 
 // ---------------------------------------------------------------- Gemini
 class GeminiChat(private val key: String, private val model: String) : ChatProvider {
@@ -114,6 +149,7 @@ class GeminiChat(private val key: String, private val model: String) : ChatProvi
             i++
         }
         val body = JSONObject().put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system)))).put("contents", contents)
+        generationConfig()?.let { body.put("generationConfig", it) }
         if (tools.isNotEmpty()) {
             val decls = JSONArray()
             tools.forEach { decls.put(JSONObject().put("name", it.name).put("description", it.description).put("parameters", it.params)) }
@@ -173,7 +209,9 @@ class ClaudeChat(private val key: String, private val model: String) : ChatProvi
             }
             i++
         }
-        val body = JSONObject().put("model", model).put("max_tokens", 1024).put("system", system).put("messages", msgs)
+        val maxTok = if (Prefs.maxTokens in 1..32000) Prefs.maxTokens else 1024
+        val body = JSONObject().put("model", model).put("max_tokens", maxTok).put("system", system).put("messages", msgs)
+        if (Prefs.temperature in 0f..1f) body.put("temperature", Prefs.temperature.toDouble())
         if (tools.isNotEmpty()) {
             val arr = JSONArray()
             tools.forEach { arr.put(JSONObject().put("name", it.name).put("description", it.description).put("input_schema", it.params)) }
@@ -194,8 +232,10 @@ class ClaudeChat(private val key: String, private val model: String) : ChatProvi
     }
 }
 
-// ---------------------------------------------------------------- OpenAI (and OpenAI-compatible local servers)
-class OpenAIChat(private val key: String, private val model: String, private val baseUrl: String) : ChatProvider {
+// ------------------------------- OpenAI and every OpenAI-compatible provider (OpenRouter, Groq, DeepSeek, ... , local servers)
+class OpenAIChat(private val provider: Provider, private val key: String, private val model: String) : ChatProvider {
+    private val baseUrl: String = Prefs.baseUrl(provider)
+
     override fun complete(system: String, history: List<Turn>, tools: List<ToolDecl>): Reply {
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         val img = lastImageIndex(history)
@@ -227,6 +267,7 @@ class OpenAIChat(private val key: String, private val model: String, private val
             }
         }
         val body = JSONObject().put("model", model).put("messages", msgs)
+        tuneBody(body)
         if (tools.isNotEmpty()) {
             val arr = JSONArray()
             tools.forEach {
@@ -235,7 +276,11 @@ class OpenAIChat(private val key: String, private val model: String, private val
             }
             body.put("tools", arr)
         }
-        val headers = if (key.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer $key")
+        val headers = buildMap {
+            if (key.isNotBlank()) put("Authorization", "Bearer $key")
+            // OpenRouter likes these for attribution/ranking; harmless for other providers we don't add them to.
+            if (provider == Provider.OPENROUTER) { put("HTTP-Referer", "https://github.com/Daxotron"); put("X-Title", "DaxotronQa") }
+        }
         val res = Http.post(baseUrl.trimEnd('/') + "/chat/completions", headers, body)
         val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
             ?: throw ProviderError("other", "The provider sent no answer.")
@@ -258,13 +303,11 @@ object ProviderFactory {
         val key = Prefs.apiKey(p)
         if (p != Provider.LOCAL && key.isBlank()) return Pair(null, "No ${p.label} API key yet. Add one in Settings.")
         val model = Prefs.model(p)
-        return Pair(
-            when (p) {
-                Provider.GEMINI -> GeminiChat(key, model)
-                Provider.ANTHROPIC -> ClaudeChat(key, model)
-                Provider.OPENAI -> OpenAIChat(key, model, "https://api.openai.com/v1")
-                Provider.LOCAL -> OpenAIChat(key, model, Prefs.localBaseUrl)
-            }, null,
-        )
+        val chat: ChatProvider = when (p.kind) {
+            ProviderKind.GEMINI -> GeminiChat(key, model)
+            ProviderKind.ANTHROPIC -> ClaudeChat(key, model)
+            ProviderKind.OPENAI -> OpenAIChat(p, key, model)
+        }
+        return Pair(chat, null)
     }
 }
