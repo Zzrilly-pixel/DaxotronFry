@@ -228,7 +228,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                 setPadding(dp(22), dp(20), dp(22), dp(18))
             }
             box.addView(TextView(this@JarvisAccessibilityService).apply {
-                text = "DaxotronQa asks:\n$question"
+                text = "DaxotronSD asks:\n$question"
                 setTextColor(Color.parseColor("#1B1B1B"))
                 textSize = 17f
                 setLineSpacing(dp(2).toFloat(), 1f)

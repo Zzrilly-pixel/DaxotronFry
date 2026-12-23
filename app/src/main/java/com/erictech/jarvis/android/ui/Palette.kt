@@ -3,7 +3,7 @@ package com.erictech.jarvis.android.ui
 import android.graphics.Color
 
 /**
- * Shared design tokens for the light DaxotronG look: a warm off-white canvas, white cards,
+ * Shared design tokens for the light DaxotronSD look: a warm off-white canvas, white cards,
  * near-black ink and a single purple accent. Used by MainActivity and SettingsActivity so the
  * two screens never drift apart.
  */

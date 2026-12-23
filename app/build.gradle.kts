@@ -8,13 +8,13 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.Daxotron.ggOmor1000.Dev"
+        applicationId = "com.DaxotronSD.ggOmor1000.dev"
         // Android 9 = API 28. Pure JVM code, no native libraries: one APK runs on armeabi-v7a and arm64-v8a alike.
         minSdk = 28
         // 33 on purpose: Android 14's foreground-service-type rules apply to apps that target 34, and the target phone runs 9.
         targetSdk = 33
-        versionCode = 1
-        versionName = "0.2.12-android.1"
+        versionCode = 2
+        versionName = "0.2.12-android.2"
     }
 
     buildTypes {

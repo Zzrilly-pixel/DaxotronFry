@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val next = pendingAfterMic
         pendingAfterMic = null
-        if (ok) next?.invoke() else toast("DaxotronQa needs microphone access to listen. You can still type.")
+        if (ok) next?.invoke() else toast("DaxotronSD needs microphone access to listen. You can still type.")
     }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -155,7 +155,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         column.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         column.addView(TextView(this).apply {
-            text = "Hey there\nTalk to DaxotronQa,"
+            text = "Hey there\nTalk to DaxotronSD,"
             textSize = 30f
             setTextColor(Palette.INK)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
 
         setContentView(root)
         History.load(30).forEach {
-            committed.append(if (it.who == "user") "You" else "DaxotronQa")
+            committed.append(if (it.who == "user") "You" else "DaxotronSD")
                 .append(": ").append(it.text).append("\n\n")
         }
         render()
@@ -305,7 +305,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         }
         AlertDialog.Builder(this)
             .setTitle("Enable the floating orb?")
-            .setMessage("Allow DaxotronQa to show a movable circle over other apps during voice and screen-share sessions. Tap it to return here. You can continue without the orb.")
+            .setMessage("Allow DaxotronSD to show a movable circle over other apps during voice and screen-share sessions. Tap it to return here. You can continue without the orb.")
             .setPositiveButton("Allow floating orb") { _, _ ->
                 pendingAfterOverlay = action
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -323,7 +323,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         when {
             !Prefs.allowActions -> startActivity(Intent(this, SettingsActivity::class.java))
             !JarvisAccessibilityService.enabled() -> startActivity(PhoneTools.accessibilitySettingsIntent())
-            else -> toast("Phone control is on. Ask DaxotronQa to tap or type for you.")
+            else -> toast("Phone control is on. Ask DaxotronSD to tap or type for you.")
         }
     }
 
@@ -341,8 +341,8 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         }
         withOverlayPermission {
             AlertDialog.Builder(this)
-                .setTitle("Share your screen with DaxotronQa?")
-                .setMessage("DaxotronQa can see everything on your screen, including notifications and private content, until you stop sharing. Images are sent to ${Prefs.provider.label} (or Gemini Live) to answer you. Android will show its own capture prompt next.")
+                .setTitle("Share your screen with DaxotronSD?")
+                .setMessage("DaxotronSD can see everything on your screen, including notifications and private content, until you stop sharing. Images are sent to ${Prefs.provider.label} (or Gemini Live) to answer you. Android will show its own capture prompt next.")
                 .setPositiveButton("Continue") { _, _ ->
                     val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     capture.launch(manager.createScreenCaptureIntent())
@@ -394,7 +394,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
 
     override fun onCaption(who: String, text: String, done: Boolean) {
         if (done) {
-            committed.append(if (who == "user") "You" else "DaxotronQa").append(": ").append(text).append("\n\n")
+            committed.append(if (who == "user") "You" else "DaxotronSD").append(": ").append(text).append("\n\n")
             if (who == "user") liveUser = "" else liveAssistant = ""
         } else if (who == "user") liveUser = text else liveAssistant = text
         render()
@@ -405,7 +405,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
     private fun render() {
         val content = StringBuilder(committed)
         if (liveUser.isNotEmpty()) content.append("You: ").append(liveUser).append("\n\n")
-        if (liveAssistant.isNotEmpty()) content.append("DaxotronQa: ").append(liveAssistant).append("\n\n")
+        if (liveAssistant.isNotEmpty()) content.append("DaxotronSD: ").append(liveAssistant).append("\n\n")
         transcript.text = if (content.isEmpty()) {
             "Your conversation will appear here.\n\nTry a voice session or send a message."
         } else content.toString()
@@ -428,7 +428,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
                 action = { startActivity(PhoneTools.accessibilitySettingsIntent()) }
             }
             !Prefs.allowActions -> {
-                message = "Phone control is off. DaxotronQa can talk and see, but won't tap or type."
+                message = "Phone control is off. DaxotronSD can talk and see, but won't tap or type."
                 action = { startActivity(Intent(this, SettingsActivity::class.java)) }
             }
             else -> message = null

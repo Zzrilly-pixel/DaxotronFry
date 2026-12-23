@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DaxotronQa</string>
+    <string name="app_name">DaxotronSD</string>
     <string name="settings">Settings</string>
-    <string name="accessibility_description">Lets DaxotronQa read what is on screen and, only while phone control is turned on in DaxotronQa settings, tap, type and scroll for you. Risky steps (delete, pay, send, sign out) always ask first.</string>
+    <string name="accessibility_description">Lets DaxotronSD read what is on screen and, only while phone control is turned on in DaxotronSD settings, tap, type and scroll for you. Risky steps (delete, pay, send, sign out) always ask first.</string>
 </resources>

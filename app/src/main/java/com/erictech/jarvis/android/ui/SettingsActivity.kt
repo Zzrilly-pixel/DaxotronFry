@@ -152,7 +152,7 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(Palette.INK)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        col.addView(note("Shape DaxotronQa to fit your phone."), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        col.addView(note("Shape DaxotronSD to fit your phone."), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         col.addView(section("AI provider") { body ->
             body.addView(field("Provider"))
@@ -172,7 +172,7 @@ class SettingsActivity : AppCompatActivity() {
                 val l = current.keyLink
                 if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-            body.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
+            body.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronSD doesn't make any of them free."))
             body.addView(field("Local server (Local provider only)"))
             localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); body.addView(localUrl)
             body.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
@@ -202,8 +202,8 @@ class SettingsActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         col.addView(section("Phone control") { body ->
-            allow = switch("Allow DaxotronQa to act on my phone", Prefs.allowActions); body.addView(allow)
-            body.addView(note("Needs DaxotronQa turned on in Android Accessibility settings. Off by default."))
+            allow = switch("Allow DaxotronSD to act on my phone", Prefs.allowActions); body.addView(allow)
+            body.addView(note("Needs DaxotronSD turned on in Android Accessibility settings. Off by default."))
             body.addView(filledButton("Open Accessibility settings", Palette.CARD, Palette.INK, Palette.BORDER) {
                 startActivity(PhoneTools.accessibilitySettingsIntent())
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })

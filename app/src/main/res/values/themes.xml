@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DaxotronQa" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.DaxotronSD" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">#F4F2EE</item>
         <item name="android:statusBarColor">#F4F2EE</item>
         <item name="android:navigationBarColor">#F4F2EE</item>
