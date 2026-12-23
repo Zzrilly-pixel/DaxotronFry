@@ -1,15 +1,18 @@
 package com.erictech.jarvis.android.ui
 
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -18,6 +21,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.WindowCompat
+import com.erictech.jarvis.android.R
 import com.erictech.jarvis.android.control.PhoneTools
 import com.erictech.jarvis.android.core.History
 import com.erictech.jarvis.android.core.Prefs
@@ -46,74 +51,186 @@ class SettingsActivity : AppCompatActivity() {
     private val qualities = listOf(480 to "Small (480 px, lowest data)", 640 to "Medium (640 px, default)", 800 to "Large (800 px, reads small text better)")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#2EC4FF")); textSize = 14f; setPadding(0, dp(14), 0, dp(2)) }
-    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#8FB4C7")); textSize = 12f }
-    private fun edit(hint: String) = EditText(this).apply { this.hint = hint; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); setSingleLine(true) }
+
+    private fun round(color: Int, radius: Int, strokeWidth: Int = 0, strokeColor: Int = 0) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (strokeWidth > 0) setStroke(dp(strokeWidth), strokeColor)
+    }
+
+    private fun field(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(Palette.INK)
+        textSize = 14f
+        setPadding(0, dp(14), 0, dp(4))
+    }
+
+    private fun note(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(Palette.MUTED)
+        textSize = 12f
+        setLineSpacing(dp(2).toFloat(), 1f)
+    }
+
+    private fun edit(hint: String) = EditText(this).apply {
+        this.hint = hint
+        setHintTextColor(Palette.FAINT)
+        setTextColor(Palette.INK)
+        textSize = 15f
+        setSingleLine(true)
+        background = round(Palette.CARD_SOFT, 14, 1, Palette.BORDER)
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+    }
+
+    private fun filledButton(text: String, bg: Int, fg: Int, stroke: Int = 0, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextColor(fg)
+        textSize = 14f
+        gravity = Gravity.CENTER
+        background = round(bg, 100, if (stroke != 0) 1 else 0, stroke)
+        setPadding(dp(18), dp(12), dp(18), dp(12))
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun switch(text: String, checked: Boolean) = SwitchCompat(this).apply {
+        this.text = text
+        setTextColor(Palette.INK)
+        textSize = 14f
+        isChecked = checked
+        setPadding(0, dp(10), 0, dp(2))
+    }
+
+    private fun section(title: String, build: (LinearLayout) -> Unit): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            background = round(Palette.CARD, 22, 1, Palette.BORDER)
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            setTextColor(Palette.INK)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        build(body)
+        card.addView(body)
+        return card
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "DaxotronQa settings"
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
-            setBackgroundColor(Color.parseColor("#080D17"))
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
 
-        col.addView(label("AI provider"))
-        providerSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, Provider.values().map { it.label }) }
-        providerSpin.setSelection(Provider.values().indexOf(current))
-        col.addView(providerSpin)
-        col.addView(label("Model"))
-        model = edit("model name"); col.addView(model)
-        col.addView(note("You pick the model; names change over time, so edit this if a provider renames it."))
-        col.addView(label("API key"))
-        key = edit("paste your key").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        col.addView(key)
-        keyState = note(""); col.addView(keyState)
-        col.addView(Button(this).apply { text = "Get a key"; isAllCaps = false; setOnClickListener {
-            val l = current.keyLink
-            if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
-        } })
-        col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
-        col.addView(label("Local server (Local provider only)"))
-        localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); col.addView(localUrl)
-        col.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(28))
+            setBackgroundColor(Palette.BG)
+        }
 
-        col.addView(label("Live voice (Gemini Live)"))
-        liveModel = edit("Live model"); liveModel.setText(Prefs.liveModel); col.addView(liveModel)
-        liveVoice = edit("Voice name"); liveVoice.setText(Prefs.liveVoice); col.addView(liveVoice)
-        col.addView(note("Uses your Gemini key. Model default is what the desktop Jarvis uses; change it if Google renames or retires it."))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Palette.INK)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = round(Palette.CARD, 22, 1, Palette.BORDER)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        col.addView(header)
 
-        col.addView(label("Voice (classic mode)"))
-        langSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, langs.map { it.second }) }
-        langSpin.setSelection(langs.indexOfFirst { it.first == Prefs.language }.coerceAtLeast(0))
-        col.addView(langSpin)
-        col.addView(note("Speech rate"))
-        rate = SeekBar(this).apply { max = 20; progress = ((Prefs.speechRate - 0.5f) * 10).toInt().coerceIn(0, 20) }; col.addView(rate)
-        col.addView(note("Pitch"))
-        pitch = SeekBar(this).apply { max = 20; progress = ((Prefs.speechPitch - 0.5f) * 10).toInt().coerceIn(0, 20) }; col.addView(pitch)
-        conv = SwitchCompat(this).apply { text = "Keep listening after each answer"; setTextColor(Color.WHITE); isChecked = Prefs.conversationMode }; col.addView(conv)
-        col.addView(note("Classic voice is turn-by-turn (listen, think, speak) and uses Android's own speech services. Bengali needs a Bengali voice installed in Android's text-to-speech settings."))
+        col.addView(TextView(this).apply {
+            text = "Settings"
+            textSize = 30f
+            setTextColor(Palette.INK)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        col.addView(note("Shape DaxotronQa to fit your phone."), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
-        col.addView(label("Phone control"))
-        allow = SwitchCompat(this).apply { text = "Allow DaxotronQa to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
-        col.addView(note("Needs DaxotronQa turned on in Android Accessibility settings. Off by default."))
-        col.addView(Button(this).apply { text = "Open Accessibility settings"; isAllCaps = false; setOnClickListener { startActivity(PhoneTools.accessibilitySettingsIntent()) } })
-        skip = SwitchCompat(this).apply { text = "Don't ask before delete / send / pay taps"; setTextColor(Color.WHITE); isChecked = Prefs.skipAllow }; col.addView(skip)
-        col.addView(note("Not recommended. Money apps, password fields and password managers stay protected either way."))
+        col.addView(section("AI provider") { body ->
+            body.addView(field("Provider"))
+            providerSpin = Spinner(this).apply {
+                adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, Provider.values().map { it.label })
+            }
+            providerSpin.setSelection(Provider.values().indexOf(current))
+            body.addView(providerSpin)
+            body.addView(field("Model"))
+            model = edit("model name"); body.addView(model)
+            body.addView(note("You pick the model; names change over time, so edit this if a provider renames it."))
+            body.addView(field("API key"))
+            key = edit("paste your key").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+            body.addView(key)
+            keyState = note(""); body.addView(keyState)
+            body.addView(filledButton("Get a key", Palette.CARD, Palette.INK, Palette.BORDER) {
+                val l = current.keyLink
+                if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            body.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
+            body.addView(field("Local server (Local provider only)"))
+            localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); body.addView(localUrl)
+            body.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
 
-        col.addView(label("Screen sharing cost"))
-        intervalSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.second }) }
-        intervalSpin.setSelection(intervals.indexOfFirst { it.first == Prefs.frameIntervalMs }.coerceAtLeast(0)); col.addView(intervalSpin)
-        qualitySpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.second }) }
-        qualitySpin.setSelection(qualities.indexOfFirst { it.first == Prefs.frameMaxDim }.coerceAtLeast(0)); col.addView(qualitySpin)
-        col.addView(note("Live mode only sends a picture when the screen visibly changed, and slows down when nothing changes."))
+        col.addView(section("Live voice (Gemini Live)") { body ->
+            body.addView(field("Live model"))
+            liveModel = edit("Live model"); liveModel.setText(Prefs.liveModel); body.addView(liveModel)
+            body.addView(field("Voice name"))
+            liveVoice = edit("Voice name"); liveVoice.setText(Prefs.liveVoice); body.addView(liveVoice)
+            body.addView(note("Uses your Gemini key. Model default is what the desktop Jarvis uses; change it if Google renames or retires it."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        col.addView(label("History"))
-        col.addView(Button(this).apply { text = "Clear conversation history"; isAllCaps = false; setOnClickListener { History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show() } })
+        col.addView(section("Voice (classic mode)") { body ->
+            body.addView(field("Language"))
+            langSpin = Spinner(this).apply {
+                adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, langs.map { it.second })
+            }
+            langSpin.setSelection(langs.indexOfFirst { it.first == Prefs.language }.coerceAtLeast(0))
+            body.addView(langSpin)
+            body.addView(field("Speech rate"))
+            rate = SeekBar(this).apply { max = 20; progress = ((Prefs.speechRate - 0.5f) * 10).toInt().coerceIn(0, 20) }; body.addView(rate)
+            body.addView(field("Pitch"))
+            pitch = SeekBar(this).apply { max = 20; progress = ((Prefs.speechPitch - 0.5f) * 10).toInt().coerceIn(0, 20) }; body.addView(pitch)
+            conv = switch("Keep listening after each answer", Prefs.conversationMode); body.addView(conv)
+            body.addView(note("Classic voice is turn-by-turn (listen, think, speak) and uses Android's own speech services. Bengali needs a Bengali voice installed in Android's text-to-speech settings."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        col.addView(section("Phone control") { body ->
+            allow = switch("Allow DaxotronQa to act on my phone", Prefs.allowActions); body.addView(allow)
+            body.addView(note("Needs DaxotronQa turned on in Android Accessibility settings. Off by default."))
+            body.addView(filledButton("Open Accessibility settings", Palette.CARD, Palette.INK, Palette.BORDER) {
+                startActivity(PhoneTools.accessibilitySettingsIntent())
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            skip = switch("Don't ask before delete / send / pay taps", Prefs.skipAllow); body.addView(skip)
+            body.addView(note("Not recommended. Money apps, password fields and password managers stay protected either way."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        col.addView(section("Screen sharing cost") { body ->
+            intervalSpin = Spinner(this).apply {
+                adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.second })
+            }
+            intervalSpin.setSelection(intervals.indexOfFirst { it.first == Prefs.frameIntervalMs }.coerceAtLeast(0)); body.addView(intervalSpin)
+            qualitySpin = Spinner(this).apply {
+                adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.second })
+            }
+            qualitySpin.setSelection(qualities.indexOfFirst { it.first == Prefs.frameMaxDim }.coerceAtLeast(0)); body.addView(qualitySpin)
+            body.addView(note("Live mode only sends a picture when the screen visibly changed, and slows down when nothing changes."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        col.addView(section("History") { body ->
+            body.addView(filledButton("Clear conversation history", Palette.DANGER_SOFT, Palette.DANGER) {
+                History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setBackgroundColor(Palette.BG)
             addView(col)
         })
 

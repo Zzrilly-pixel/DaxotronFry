@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -15,8 +16,11 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,6 +28,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import com.erictech.jarvis.android.R
 import com.erictech.jarvis.android.JarvisService
 import com.erictech.jarvis.android.control.JarvisAccessibilityService
 import com.erictech.jarvis.android.control.PhoneTools
@@ -38,11 +44,12 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
     private lateinit var banner: TextView
     private lateinit var transcript: TextView
     private lateinit var scroll: ScrollView
-    private lateinit var talk: Button
-    private lateinit var liveVoice: Button
-    private lateinit var liveScreen: Button
-    private lateinit var pause: Button
+    private lateinit var talk: TextView
+    private lateinit var liveVoice: TextView
+    private lateinit var liveScreen: TextView
+    private lateinit var pause: TextView
     private lateinit var input: EditText
+    private lateinit var providerPill: TextView
 
     private val committed = StringBuilder()
     private var liveUser = ""
@@ -70,175 +77,199 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    private fun surface(color: Int, radius: Int = 20, stroke: Int = 0) = GradientDrawable().apply {
+    /** A rounded surface; pass [radius] 100 for a full pill / circle. */
+    private fun round(color: Int, radius: Int, strokeWidth: Int = 0, strokeColor: Int = 0) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
-        if (stroke != 0) setStroke(dp(1), stroke)
+        if (strokeWidth > 0) setStroke(dp(strokeWidth), strokeColor)
     }
 
-    private fun label(text: String, color: Int = MUTED, size: Float = 12f) = TextView(this).apply {
+    private fun sectionLabel(text: String) = TextView(this).apply {
         this.text = text
-        setTextColor(color)
-        textSize = size
+        setTextColor(Palette.FAINT)
+        textSize = 11f
+        letterSpacing = 0.14f
+        typeface = Typeface.DEFAULT_BOLD
     }
 
-    private fun button(text: String, color: Int = PANEL_RAISED, onClick: () -> Unit) = Button(this).apply {
+    /** A tappable outline pill, used for the quick actions row. */
+    private fun chip(text: String, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
-        isAllCaps = false
+        setTextColor(Palette.INK)
         textSize = 14f
-        setTextColor(TEXT)
-        minHeight = dp(48)
-        setPadding(dp(10), dp(6), dp(10), dp(6))
-        background = surface(color, 15, if (color == PANEL_RAISED) BORDER else 0)
+        background = round(Palette.CARD, 100, 1, Palette.BORDER)
+        setPadding(dp(18), dp(11), dp(18), dp(11))
+        isClickable = true
         setOnClickListener { onClick() }
     }
 
+    /** A smaller filled pill for headers and labels. */
+    private fun pill(text: String, bg: Int, fg: Int, stroke: Int = 0, onClick: (() -> Unit)? = null) = TextView(this).apply {
+        this.text = text
+        setTextColor(fg)
+        textSize = 14f
+        background = round(bg, 100, if (stroke != 0) 1 else 0, stroke)
+        setPadding(dp(16), dp(9), dp(16), dp(9))
+        if (onClick != null) { isClickable = true; setOnClickListener { onClick() } }
+    }
+
+    private fun circleIcon(iconRes: Int, size: Int, bg: Int, tint: Int, stroke: Int = 0, onClick: () -> Unit) =
+        ImageButton(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(tint)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = round(bg, size / 2, if (stroke != 0) 1 else 0, stroke)
+            setPadding(dp(size / 5), dp(size / 5), dp(size / 5), dp(size / 5))
+            setOnClickListener { onClick() }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(8, 13, 23)
-        window.navigationBarColor = Color.rgb(8, 13, 23)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(10))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 13, 23), Color.rgb(12, 24, 39)),
-            )
+            setBackgroundColor(Palette.BG)
+            setPadding(dp(20), dp(14), dp(20), dp(12))
         }
+
+        // ---- the scrolling top half (header, greeting, quick actions, conversation) ----
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(TextView(this).apply {
-            text = "DAXOTRONQA"
-            textSize = 21f
-            letterSpacing = 0.1f
-            setTextColor(CYAN)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
-        brand.addView(label("YOUR POCKET AI COMPANION", MUTED, 10f))
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(button("Settings", PANEL) { startActivity(Intent(this, SettingsActivity::class.java)) })
-        root.addView(header)
-
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(16), dp(8))
-            background = surface(PANEL, 22, BORDER)
-        }
+        val orbWrap = FrameLayout(this).apply { background = round(Palette.CARD, 24, 1, Palette.BORDER) }
         orb = OrbView(this)
-        hero.addView(orb, LinearLayout.LayoutParams(dp(112), dp(112)))
-        val heroCopy = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), 0, 0, 0)
-        }
-        heroCopy.addView(TextView(this).apply {
-            text = "Ready when you are"
-            textSize = 17f
-            setTextColor(TEXT)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        orbWrap.addView(orb, FrameLayout.LayoutParams(dp(48), dp(48)))
+        orbWrap.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        header.addView(orbWrap, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(pill("Settings", Palette.CARD, Palette.INK, Palette.BORDER) {
+            startActivity(Intent(this, SettingsActivity::class.java))
         })
-        status = label("Ask, speak, or share your screen", MUTED, 13f).apply {
-            setPadding(0, dp(5), 0, 0)
-        }
-        heroCopy.addView(status)
-        hero.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        column.addView(header, LinearLayout.LayoutParams(-1, -2))
 
-        val sessionCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(15), dp(12), dp(15), dp(12))
-            background = surface(PANEL, 18, BORDER)
+        column.addView(TextView(this).apply {
+            text = "Hey there\nTalk to DaxotronQa,"
+            textSize = 30f
+            setTextColor(Palette.INK)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
+
+        status = TextView(this).apply {
+            text = "Ask, speak, or share your screen"
+            textSize = 15f
+            setTextColor(Palette.MUTED)
+            setLineSpacing(dp(2).toFloat(), 1f)
         }
-        sessionCard.addView(label("ACTIVE SESSION", MUTED, 10f))
-        screenLine = TextView(this).apply {
-            text = "Screen not shared"
-            textSize = 14f
-            setTextColor(TEXT)
-            setPadding(0, dp(5), 0, 0)
-        }
-        sessionCard.addView(screenLine)
-        root.addView(sessionCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        column.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         banner = TextView(this).apply {
-            textSize = 12f
-            setTextColor(AMBER)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = surface(Color.rgb(49, 40, 23), 14, Color.rgb(100, 79, 39))
+            textSize = 13f
+            setTextColor(Palette.AMBER)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = round(Palette.AMBER_SOFT, 16, 1, Palette.BORDER)
             visibility = View.GONE
         }
-        root.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        column.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipRow.addView(chip("Control my phone") { onControlPhone() }, chipLp())
+        talk = chip("Talk") { onTalk() }.also { chipRow.addView(it, chipLp()) }
+        liveVoice = chip("Live voice") { onLiveVoice() }.also { chipRow.addView(it, chipLp()) }
+        liveScreen = chip("Share screen") { onLiveScreen() }.also { chipRow.addView(it, chipLp()) }
+        pause = chip("Pause") { onPause2() }.also { chipRow.addView(it, chipLp()) }
+        column.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipRow)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
+
+        screenLine = TextView(this).apply {
+            text = "Screen not shared"
+            textSize = 13f
+            setTextColor(Palette.MUTED)
+            background = round(Palette.CARD_SOFT, 100, 1, Palette.BORDER)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        column.addView(screenLine, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
 
         val historyCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(8))
-            background = surface(PANEL, 18, BORDER)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+            background = round(Palette.CARD, 22, 1, Palette.BORDER)
         }
-        historyCard.addView(label("CONVERSATION", MUTED, 10f))
+        historyCard.addView(sectionLabel("CONVERSATION"))
         transcript = TextView(this).apply {
-            textSize = 14f
-            setTextColor(TEXT)
+            textSize = 15f
+            setTextColor(Palette.INK)
             setTextIsSelectable(true)
-            setPadding(0, dp(10), 0, dp(8))
-            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(10), 0, dp(4))
+            setLineSpacing(dp(3).toFloat(), 1f)
         }
+        historyCard.addView(transcript, LinearLayout.LayoutParams(-1, -2))
+        column.addView(historyCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+
         scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(transcript)
+            addView(column)
         }
-        historyCard.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(historyCard, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(10)
-            bottomMargin = dp(10)
-        })
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val voiceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        talk = button("Talk", PANEL_RAISED) { onTalk() }
-        liveVoice = button("Live voice", BLUE) { onLiveVoice() }
-        voiceRow.addView(talk, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
-        voiceRow.addView(liveVoice, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
-        root.addView(voiceRow)
-
-        val screenRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(7), 0, dp(5))
-        }
-        liveScreen = button("Share screen", PANEL_RAISED) { onLiveScreen() }
-        pause = button("Pause", PANEL_RAISED) { onPause2() }
-        screenRow.addView(liveScreen, LinearLayout.LayoutParams(0, -2, 1.5f).apply { rightMargin = dp(6) })
-        screenRow.addView(pause, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
-        root.addView(screenRow)
-
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // ---- the pinned composer ----
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(12), dp(12))
+            background = round(Palette.CARD, 26, 1, Palette.BORDER)
         }
         input = EditText(this).apply {
-            hint = "Write a message..."
-            setHintTextColor(MUTED)
-            setTextColor(TEXT)
-            textSize = 14f
-            maxLines = 2
+            hint = "Type a message or hold to talk..."
+            setHintTextColor(Palette.FAINT)
+            setTextColor(Palette.INK)
+            textSize = 15f
+            maxLines = 3
             imeOptions = EditorInfo.IME_ACTION_SEND
-            background = surface(PANEL, 15, BORDER)
-            setPadding(dp(13), dp(5), dp(13), dp(5))
+            background = null
+            setPadding(0, dp(10), 0, dp(10))
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEND) { send(); true } else false
             }
         }
-        inputRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
-        inputRow.addView(button("Send", BLUE) { send() })
-        root.addView(inputRow)
-        root.addView(button("Stop all sessions", PANEL) {
-            JarvisService.send(this, JarvisService.A_STOP_ALL)
-        }.apply {
-            setTextColor(Color.rgb(255, 142, 142))
-            background = surface(PANEL, 14, Color.rgb(105, 54, 62))
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        composer.addView(input, LinearLayout.LayoutParams(-1, -2))
+        val controlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        providerPill = TextView(this).apply {
+            text = Prefs.provider.label
+            textSize = 13f
+            setTextColor(Palette.MUTED)
+            background = round(Palette.CARD_SOFT, 100, 1, Palette.BORDER)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        controlRow.addView(providerPill, LinearLayout.LayoutParams(-2, -2))
+        controlRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        controlRow.addView(circleIcon(R.drawable.ic_mic, 44, Palette.CARD, Palette.INK, Palette.BORDER) { onTalk() },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
+        controlRow.addView(circleIcon(R.drawable.ic_send, 48, Palette.ACCENT, Color.WHITE) { send() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        composer.addView(controlRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        root.addView(TextView(this).apply {
+            text = "Stop all sessions"
+            textSize = 13f
+            setTextColor(Palette.DANGER)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(2))
+            isClickable = true
+            setOnClickListener { JarvisService.send(this@MainActivity, JarvisService.A_STOP_ALL) }
+        }, LinearLayout.LayoutParams(-1, -2))
 
         setContentView(root)
         History.load(30).forEach {
@@ -252,6 +283,8 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+
+    private fun chipLp() = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }
 
     override fun onStart() { super.onStart(); Hub.add(this) }
     override fun onStop() { Hub.remove(this); super.onStop() }
@@ -284,6 +317,14 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
     private fun needMic(then: () -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) then()
         else { pendingAfterMic = then; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+
+    private fun onControlPhone() {
+        when {
+            !Prefs.allowActions -> startActivity(Intent(this, SettingsActivity::class.java))
+            !JarvisAccessibilityService.enabled() -> startActivity(PhoneTools.accessibilitySettingsIntent())
+            else -> toast("Phone control is on. Ask DaxotronQa to tap or type for you.")
+        }
     }
 
     private fun onTalk() = withOverlayPermission { needMic { JarvisService.send(this, JarvisService.A_LISTEN) } }
@@ -342,10 +383,11 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
             "paused" -> "Ⅱ  Screen sharing is paused"
             else -> "○  Screen not shared"
         }
-        screenLine.setTextColor(if (screen == "active") GREEN else TEXT)
+        screenLine.setTextColor(if (screen == "active") Palette.GREEN else Palette.MUTED)
         liveScreen.text = if (screen == "off") "Share screen" else "Stop screen share"
         pause.text = if (screen == "paused") "Resume" else "Pause"
         pause.isEnabled = screen != "off"
+        pause.alpha = if (screen == "off") 0.45f else 1f
         liveVoice.text = if (voice.startsWith("live:")) "End live voice" else "Live voice"
         talk.text = if (voice == "listening" || voice == "speaking") "Stop / interrupt" else "Talk"
     }
@@ -372,6 +414,7 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
 
     private fun refreshBanner() {
         val provider = Prefs.provider
+        providerPill.text = provider.label
         val message: String?
         var action: (() -> Unit)? = null
         when {
@@ -393,17 +436,5 @@ class MainActivity : AppCompatActivity(), Hub.Listener {
         banner.visibility = if (message == null) View.GONE else View.VISIBLE
         banner.text = message.orEmpty()
         banner.setOnClickListener { action?.invoke() }
-    }
-
-    companion object {
-        private val TEXT = Color.rgb(231, 242, 250)
-        private val MUTED = Color.rgb(143, 166, 185)
-        private val CYAN = Color.rgb(78, 208, 255)
-        private val BLUE = Color.rgb(26, 105, 162)
-        private val GREEN = Color.rgb(85, 224, 169)
-        private val PANEL = Color.rgb(15, 27, 42)
-        private val PANEL_RAISED = Color.rgb(22, 42, 61)
-        private val BORDER = Color.rgb(39, 61, 80)
-        private val AMBER = Color.rgb(255, 207, 117)
     }
 }

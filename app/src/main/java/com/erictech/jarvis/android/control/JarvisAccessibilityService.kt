@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -15,6 +16,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CompletableDeferred
@@ -215,26 +217,49 @@ class JarvisAccessibilityService : AccessibilityService() {
         var view: View? = null
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         withContext(Dispatchers.Main) {
+            val density = resources.displayMetrics.density
+            fun dp(v: Int) = (v * density).toInt()
+            fun round(color: Int, radius: Int) = GradientDrawable().apply {
+                setColor(color); cornerRadius = radius * density
+            }
             val box = LinearLayout(this@JarvisAccessibilityService).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#F2081525"))
-                setPadding(40, 32, 40, 32)
+                background = round(Color.parseColor("#FFFFFF"), 24)
+                setPadding(dp(22), dp(20), dp(22), dp(18))
             }
             box.addView(TextView(this@JarvisAccessibilityService).apply {
-                text = "DaxotronQa asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
+                text = "DaxotronQa asks:\n$question"
+                setTextColor(Color.parseColor("#1B1B1B"))
+                textSize = 17f
+                setLineSpacing(dp(2).toFloat(), 1f)
             })
-            val row = LinearLayout(this@JarvisAccessibilityService).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 24, 0, 0) }
-            val no = Button(this@JarvisAccessibilityService).apply { text = "No"; setOnClickListener { answer.complete(false) } }
-            val yes = Button(this@JarvisAccessibilityService).apply { text = "Yes, do it"; setOnClickListener { answer.complete(true) } }
+            val row = LinearLayout(this@JarvisAccessibilityService).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(18), 0, 0) }
+            val no = Button(this@JarvisAccessibilityService).apply {
+                text = "No"; isAllCaps = false; minHeight = dp(44)
+                setTextColor(Color.parseColor("#8A8580"))
+                background = round(Color.parseColor("#F0EEEB"), 100)
+                setOnClickListener { answer.complete(false) }
+            }
+            val yes = Button(this@JarvisAccessibilityService).apply {
+                text = "Yes, do it"; isAllCaps = false; minHeight = dp(44)
+                setTextColor(Color.WHITE)
+                background = round(Color.parseColor("#5B4FE9"), 100)
+                setOnClickListener { answer.complete(true) }
+            }
             val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            row.addView(no, lp); row.addView(yes, lp)
+            row.addView(no, lp)
+            row.addView(yes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
             box.addView(row)
+            val outer = FrameLayout(this@JarvisAccessibilityService).apply {
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+            }
+            outer.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
             ).apply { gravity = Gravity.BOTTOM }
-            try { wm.addView(box, params); view = box } catch (e: Exception) { answer.complete(false) }
+            try { wm.addView(outer, params); view = outer } catch (e: Exception) { answer.complete(false) }
         }
         val result = withTimeoutOrNull(60_000) { answer.await() } ?: false
         withContext(Dispatchers.Main) { view?.let { try { wm.removeView(it) } catch (e: Exception) {} } }
