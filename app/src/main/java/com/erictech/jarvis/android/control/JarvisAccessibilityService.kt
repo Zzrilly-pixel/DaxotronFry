@@ -221,7 +221,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                 setPadding(40, 32, 40, 32)
             }
             box.addView(TextView(this@JarvisAccessibilityService).apply {
-                text = "DaxotronQa asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
+                text = "DaxotronFry asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
             })
             val row = LinearLayout(this@JarvisAccessibilityService).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 24, 0, 0) }
             val no = Button(this@JarvisAccessibilityService).apply { text = "No"; setOnClickListener { answer.complete(false) } }

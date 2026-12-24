@@ -4,11 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import com.erictech.jarvis.android.core.GitHub
 import com.erictech.jarvis.android.core.Prefs
+import com.erictech.jarvis.android.core.ProviderError
 import com.erictech.jarvis.android.core.Safety
 import com.erictech.jarvis.android.core.Safety.Level
 import com.erictech.jarvis.android.core.ToolDecl
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -36,10 +40,21 @@ object PhoneTools {
         ToolDecl("open_app", "Open an installed app by name (e.g. \"YouTube\", \"Notes\", \"Chrome\").", obj("name" to "The app's name as on the home screen", required = listOf("name"))),
         ToolDecl("open_url", "Open a web link (http or https) in the phone's browser.", obj("url" to "The full address", required = listOf("url"))),
         ToolDecl("wait", "Wait a moment for an app or page to load (at most 5 seconds).", obj("seconds" to "number:1-5")),
+        ToolDecl("github_list_repos", "List the GitHub repositories the user's token can see (most recently updated first). Use when they want to work on a repo but haven't chosen one.", obj()),
+        ToolDecl("github_repo_info", "Get a GitHub repository's details: default branch, description and visibility.", obj("owner" to "Owner; defaults to the saved repository", "repo" to "Repository name; defaults to the saved repository")),
+        ToolDecl("github_list_files", "List the files and folders in a GitHub repo (recursive). Use it to find the file to edit.", obj("owner" to "Owner (optional)", "repo" to "Repo (optional)", "ref" to "Branch or commit (optional)")),
+        ToolDecl("github_read_file", "Read a text file from a GitHub repo by path.", obj("path" to "File path inside the repo", "owner" to "Owner (optional)", "repo" to "Repo (optional)", "ref" to "Branch (optional)", required = listOf("path"))),
+        ToolDecl("github_search_code", "Search for code within a GitHub repo by keyword.", obj("query" to "Search text", "owner" to "Owner (optional)", "repo" to "Repo (optional)", required = listOf("query"))),
+        ToolDecl("github_list_commits", "List recent commits in a GitHub repo.", obj("owner" to "Owner (optional)", "repo" to "Repo (optional)", "ref" to "Branch (optional)")),
+        ToolDecl("github_list_issues", "List the open issues in a GitHub repo.", obj("owner" to "Owner (optional)", "repo" to "Repo (optional)")),
+        ToolDecl("github_write_file", "Create or update a file in a GitHub repo and commit it. Needs the user's 'allow GitHub write' switch. Send the complete new file content.", obj("path" to "File path", "content" to "Complete new file content", "message" to "Commit message", "owner" to "Owner (optional)", "repo" to "Repo (optional)", "branch" to "Branch (optional)", required = listOf("path", "content"))),
+        ToolDecl("github_delete_file", "Delete a file from a GitHub repo and commit the removal. Needs the write switch.", obj("path" to "File path", "message" to "Commit message", "owner" to "Owner (optional)", "repo" to "Repo (optional)", "branch" to "Branch (optional)", required = listOf("path"))),
+        ToolDecl("github_create_branch", "Create a new branch in a GitHub repo from an existing ref. Needs the write switch.", obj("branch" to "New branch name", "from" to "Branch to branch from (optional)", "owner" to "Owner (optional)", "repo" to "Repo (optional)", required = listOf("branch"))),
+        ToolDecl("github_create_pr", "Open a pull request in a GitHub repo. Needs the write switch.", obj("title" to "PR title", "head" to "Source branch", "base" to "Target branch", "body" to "PR description (optional)", "owner" to "Owner (optional)", "repo" to "Repo (optional)", required = listOf("title", "head", "base"))),
     )
 
     private fun noService() =
-        "Phone control isn't switched on: DaxotronQa needs its Accessibility service enabled in Android Settings > Accessibility. Tell the user; don't pretend the action happened."
+        "Phone control isn't switched on: DaxotronFry needs its Accessibility service enabled in Android Settings > Accessibility. Tell the user; don't pretend the action happened."
 
     suspend fun run(ctx: Context, name: String, args: JSONObject): String {
         val svc = JarvisAccessibilityService.instance
@@ -99,9 +114,52 @@ object PhoneTools {
                     "Opened the link."
                 } catch (e: Exception) { "Couldn't open the link: ${e.message}" }
             }
-            else -> "Unknown tool \"$name\"."
+            else -> if (name.startsWith("github_")) githubRun(name, args) else "Unknown tool \"$name\"."
         }
     }
+
+    /** GitHub tools. Never throws: every failure comes back as text the agent can read and relay. */
+    private suspend fun githubRun(name: String, a: JSONObject): String = withContext(Dispatchers.IO) {
+        if (!GitHub.isConfigured()) return@withContext "No GitHub token yet. Ask the user to add one in Settings > GitHub."
+        val isWrite = name in setOf("github_write_file", "github_delete_file", "github_create_branch", "github_create_pr")
+        if (isWrite && !Prefs.githubAllowWrite) return@withContext "GitHub writing is switched off. Ask the user to enable \"Allow GitHub write\" in Settings > GitHub."
+        val branch = a.optString("branch").ifBlank { Prefs.githubBranch }
+        try {
+            when (name) {
+                "github_list_repos" -> GitHub.listRepos().joinToString("\n").ifBlank { "No repositories found." }
+                "github_repo_info" -> {
+                    val (o, r) = repoArgs(a)
+                    val info = GitHub.repoInfo(o, r)
+                    "${info.optString("full_name")}\nDefault branch: ${info.optString("default_branch")}\n${info.optString("description")}"
+                }
+                "github_list_files" -> {
+                    val (o, r) = repoArgs(a)
+                    val ref = a.optString("ref").ifBlank { GitHub.defaultBranch(o, r) }
+                    GitHub.tree(o, r, ref).take(400).joinToString("\n") { (p, t) -> if (t == "tree") "$p/" else p }
+                }
+                "github_read_file" -> {
+                    val (o, r) = repoArgs(a)
+                    val (text, cut) = GitHub.readFile(o, r, a.getString("path"), a.optString("ref").ifBlank { null })
+                    if (cut) text + "\n\n[... truncated; the file is longer than ${GitHub.MAX_FILE_CHARS} characters]" else text
+                }
+                "github_search_code" -> { val (o, r) = repoArgs(a); GitHub.searchCode(o, r, a.getString("query")).joinToString("\n").ifBlank { "No matches." } }
+                "github_list_commits" -> { val (o, r) = repoArgs(a); GitHub.commits(o, r, a.optString("ref").ifBlank { null }).joinToString("\n").ifBlank { "No commits." } }
+                "github_list_issues" -> { val (o, r) = repoArgs(a); GitHub.listIssues(o, r).joinToString("\n").ifBlank { "No open issues." } }
+                "github_write_file" -> { val (o, r) = repoArgs(a); val sha = GitHub.writeFile(o, r, a.getString("path"), a.getString("content"), a.optString("message"), branch); "Committed ${a.getString("path")} ($sha)." }
+                "github_delete_file" -> { val (o, r) = repoArgs(a); val sha = GitHub.deleteFile(o, r, a.getString("path"), a.optString("message"), branch); "Deleted ${a.getString("path")} ($sha)." }
+                "github_create_branch" -> { val (o, r) = repoArgs(a); GitHub.createBranch(o, r, a.getString("branch"), a.optString("from").ifBlank { GitHub.defaultBranch(o, r) }); "Created branch ${a.getString("branch")}." }
+                "github_create_pr" -> { val (o, r) = repoArgs(a); val n = GitHub.createPullRequest(o, r, a.getString("head"), a.getString("base"), a.getString("title"), a.optString("body")); "Opened pull request #$n." }
+                else -> "Unknown GitHub tool \"$name\"."
+            }
+        } catch (e: ProviderError) {
+            e.message ?: "GitHub call failed."
+        } catch (e: Exception) {
+            "GitHub call failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun repoArgs(a: JSONObject): Pair<String, String> =
+        GitHub.resolveRepo(a.optString("owner").ifBlank { null }, a.optString("repo").ifBlank { null })
 
     private suspend fun openApp(ctx: Context, svc: JarvisAccessibilityService?, wanted: String, pkg: String?, policy: Safety.Policy): String {
         val v = Safety.checkNavigate(pkg, policy)

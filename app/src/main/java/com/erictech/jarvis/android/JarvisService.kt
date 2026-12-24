@@ -110,7 +110,7 @@ class JarvisService : Service() {
         voice = ClassicVoice(this) { Hub.notice(it) }
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "DaxotronQa live session", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "DaxotronFry live session", NotificationManager.IMPORTANCE_LOW))
         }
     }
 
@@ -167,12 +167,12 @@ class JarvisService : Service() {
         val sharing = capturer != null
         val paused = capturer?.isPaused == true
         val title = when {
-            sharing && !paused && live != null -> "DaxotronQa is live: sharing your screen and listening"
-            sharing && !paused -> "DaxotronQa can see your screen"
+            sharing && !paused && live != null -> "DaxotronFry is live: sharing your screen and listening"
+            sharing && !paused -> "DaxotronFry can see your screen"
             sharing -> "Screen sharing is paused"
-            live != null -> "DaxotronQa is listening (live voice)"
-            conversing -> "DaxotronQa is in conversation"
-            else -> "DaxotronQa is working"
+            live != null -> "DaxotronFry is listening (live voice)"
+            conversing -> "DaxotronFry is in conversation"
+            else -> "DaxotronFry is working"
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL)
@@ -234,7 +234,7 @@ class JarvisService : Service() {
             y = (120 * resources.displayMetrics.density).toInt()
         }
         val orb = OrbView(this).apply {
-            contentDescription = "DaxotronQa is active. Tap to return to the app."
+            contentDescription = "DaxotronFry is active. Tap to return to the app."
             setState(orbState())
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
@@ -303,7 +303,7 @@ class JarvisService : Service() {
                 scope.launch { stopScreen("Android ended screen sharing"); refresh() }
             }
             screenStarting = false
-            report("Screen sharing on. DaxotronQa only sees the screen while this notification is showing.")
+            report("Screen sharing on. DaxotronFry only sees the screen while this notification is showing.")
             startSampler()
         } catch (e: Exception) {
             screenStarting = false; capturer = null
@@ -385,7 +385,7 @@ class JarvisService : Service() {
         val l = live ?: return
         val job = scope.launch {
             val results = calls.map { c ->
-                Hub.notice("DaxotronQa: ${c.name}")
+                Hub.notice("DaxotronFry: ${c.name}")
                 val r = try { PhoneTools.run(applicationContext, c.name, c.args) } catch (e: Exception) { "Tool error: ${e.message}" }
                 Triple(c.id, c.name, r)
             }
@@ -435,7 +435,7 @@ class JarvisService : Service() {
         busy = true; report("Thinking...")
         scope.launch {
             val frame = capturer?.takeIf { !it.isPaused }?.let { c -> kotlinx.coroutines.withContext(Dispatchers.Default) { c.latestJpeg() } }
-            val answer = agent.ask(text, frame) { step -> Hub.notice("DaxotronQa: $step") }
+            val answer = agent.ask(text, frame) { step -> Hub.notice("DaxotronFry: $step") }
             busy = false
             Hub.caption("jarvis", answer, true)
             if (voice == null) return@launch

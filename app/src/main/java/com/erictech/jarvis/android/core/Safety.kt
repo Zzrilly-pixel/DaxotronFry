@@ -1,7 +1,7 @@
 package com.erictech.jarvis.android.core
 
 /**
- * What DaxotronQa may do on its own, what needs a yes first, and what it never does.
+ * What DaxotronFry may do on its own, what needs a yes first, and what it never does.
  * Port of showcase/tauri/sidecar/safety.mjs (RISKY_CLICK is copied verbatim) plus Android-specific rules.
  * Pure Kotlin so every rule is unit-tested (SafetyTest). When unsure, ask; never guess "safe".
  */
@@ -30,7 +30,7 @@ object Safety {
 
     /**
      * Android's counterpart of HANDS_OFF in hands/main.swift (macOS terminals, password managers, system settings):
-     * apps DaxotronQa never taps or types in, by package name.
+     * apps DaxotronFry never taps or types in, by package name.
      */
     val HANDS_OFF: Map<String, String> = mapOf(
         "com.termux" to "Termux", "com.termux.api" to "Termux:API",
@@ -49,10 +49,10 @@ object Safety {
         "com.google.android.apps.walletnfcrel" to "Google Wallet", "com.samsung.android.spay" to "Samsung Pay",
     )
 
-    /** DaxotronQa never drives its own screen (it could approve its own confirmation or change its own keys). */
-    const val OWN_PACKAGE = "com.Daxotron.ggOmor1000.Dev"
+    /** DaxotronFry never drives its own screen (it could approve its own confirmation or change its own keys). */
+    const val OWN_PACKAGE = "com.DaxotronFry.ggOmor1000.dev"
 
-    private const val OFF = "Phone control is off. Turn on \"Allow DaxotronQa to act on my phone\" in Settings first."
+    private const val OFF = "Phone control is off. Turn on \"Allow DaxotronFry to act on my phone\" in Settings first."
 
     /** Settings that gate everything else; defaults match the original (README: allowActions false, skipAllow false). */
     data class Policy(val allowActions: Boolean = false, val skipAllow: Boolean = false)

@@ -6,11 +6,34 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
 
-/** Providers the original Jarvis offered (Gemini, Claude, ChatGPT/OpenAI, local models through an OpenAI-style server). */
-enum class Provider(val id: String, val label: String, val defaultModel: String, val keyLink: String) {
-    GEMINI("gemini", "Google Gemini", "gemini-2.5-flash", "https://aistudio.google.com/apikey"),
-    ANTHROPIC("anthropic", "Anthropic Claude", "claude-sonnet-4-5", "https://platform.claude.com/settings/keys"),
-    OPENAI("openai", "OpenAI", "gpt-4o-mini", "https://platform.openai.com/api-keys"),
+/** The wire format a provider speaks, which decides how a request is built. */
+enum class ProviderKind { GEMINI, ANTHROPIC, OPENAI }
+
+/**
+ * Providers the app can talk to. Gemini and Claude speak their own native APIs; every other entry speaks the
+ * OpenAI-compatible /chat/completions shape, so adding a provider is just one more line here. [baseUrl] is the
+ * built-in endpoint (blank for the two native APIs); the user may override it per provider in Settings.
+ */
+enum class Provider(
+    val id: String,
+    val label: String,
+    val defaultModel: String,
+    val keyLink: String,
+    val kind: ProviderKind = ProviderKind.OPENAI,
+    val baseUrl: String = "",
+) {
+    GEMINI("gemini", "Google Gemini", "gemini-2.5-flash", "https://aistudio.google.com/apikey", ProviderKind.GEMINI),
+    ANTHROPIC("anthropic", "Anthropic Claude", "claude-sonnet-4-5", "https://platform.claude.com/settings/keys", ProviderKind.ANTHROPIC),
+    OPENAI("openai", "OpenAI", "gpt-4o-mini", "https://platform.openai.com/api-keys", baseUrl = "https://api.openai.com/v1"),
+    OPENROUTER("openrouter", "OpenRouter", "anthropic/claude-3.5-sonnet", "https://openrouter.ai/keys", baseUrl = "https://openrouter.ai/api/v1"),
+    GROQ("groq", "Groq", "llama-3.3-70b-versatile", "https://console.groq.com/keys", baseUrl = "https://api.groq.com/openai/v1"),
+    DEEPSEEK("deepseek", "DeepSeek", "deepseek-chat", "https://platform.deepseek.com/api_keys", baseUrl = "https://api.deepseek.com/v1"),
+    XAI("xai", "xAI Grok", "grok-2-latest", "https://console.x.ai", baseUrl = "https://api.x.ai/v1"),
+    MISTRAL("mistral", "Mistral", "mistral-large-latest", "https://console.mistral.ai/api-keys", baseUrl = "https://api.mistral.ai/v1"),
+    TOGETHER("together", "Together AI", "meta-llama/Llama-3.3-70B-Instruct-Turbo", "https://api.together.xyz/settings/api-keys", baseUrl = "https://api.together.xyz/v1"),
+    FIREWORKS("fireworks", "Fireworks AI", "accounts/fireworks/models/llama-v3p3-70b-instruct", "https://fireworks.ai/account/api-keys", baseUrl = "https://api.fireworks.ai/inference/v1"),
+    CEREBRAS("cerebras", "Cerebras", "llama-3.3-70b", "https://cloud.cerebras.ai", baseUrl = "https://api.cerebras.ai/v1"),
+    PERPLEXITY("perplexity", "Perplexity", "sonar", "https://www.perplexity.ai/settings/api", baseUrl = "https://api.perplexity.ai"),
     LOCAL("local", "Local (Ollama / LM Studio)", "llama3.2-vision", "");
 
     companion object {
@@ -55,6 +78,15 @@ object Prefs {
     }
     fun hasKey(p: Provider) = p == Provider.LOCAL || apiKey(p).isNotBlank()
 
+    /** A personal-access token for the GitHub REST API. Stored encrypted, exactly like the AI keys. */
+    fun githubToken(): String = secret?.getString("github_token", "") ?: ""
+    fun setGithubToken(t: String): Boolean {
+        val s = secret ?: return false
+        s.edit().putString("github_token", t.trim()).apply()
+        return true
+    }
+    fun hasGithubToken() = githubToken().isNotBlank()
+
     // ---- settings ----
     var provider: Provider
         get() = Provider.of(plain.getString("provider", Provider.GEMINI.id))
@@ -62,6 +94,13 @@ object Prefs {
 
     fun model(p: Provider): String = plain.getString("model_${p.id}", null)?.takeIf { it.isNotBlank() } ?: p.defaultModel
     fun setModel(p: Provider, m: String) = plain.edit().putString("model_${p.id}", m.trim()).apply()
+
+    /** An optional per-provider endpoint override (blank = use the provider's built-in URL). */
+    fun baseUrlOverride(p: Provider): String = plain.getString("base_${p.id}", "") ?: ""
+    fun setBaseUrl(p: Provider, v: String) = plain.edit().putString("base_${p.id}", v.trim()).apply()
+    /** The endpoint the provider will actually be called on. */
+    fun baseUrl(p: Provider): String =
+        baseUrlOverride(p).takeIf { it.isNotBlank() } ?: if (p == Provider.LOCAL) localBaseUrl else p.baseUrl
 
     /** Base URL for the "Local" provider, e.g. http://192.168.0.10:11434/v1 (Ollama) or :1234/v1 (LM Studio). */
     var localBaseUrl: String
@@ -91,6 +130,20 @@ object Prefs {
         get() = plain.getBoolean("conv", true)
         set(v) = plain.edit().putBoolean("conv", v).apply()
 
+    // ---- customization ----
+    /** A standing instruction the user adds to the system prompt (their own tweaks, tone, rules). */
+    var customInstructions: String
+        get() = plain.getString("custom_instructions", "") ?: ""
+        set(v) = plain.edit().putString("custom_instructions", v).apply()
+    /** Longest reply the model may give. 0 = let the provider decide. */
+    var maxTokens: Int
+        get() = plain.getInt("max_tokens", 0).coerceIn(0, 100000)
+        set(v) = plain.edit().putInt("max_tokens", v.coerceIn(0, 100000)).apply()
+    /** Randomness. -1 = provider default; 0 is focused, higher is more varied. */
+    var temperature: Float
+        get() = plain.getFloat("temperature", -1f).coerceIn(-1f, 2f)
+        set(v) = plain.edit().putFloat("temperature", v.coerceIn(-1f, 2f)).apply()
+
     // ---- safety (defaults match the original README: risky things start off) ----
     var allowActions: Boolean
         get() = plain.getBoolean("allowActions", false)
@@ -99,6 +152,20 @@ object Prefs {
         get() = plain.getBoolean("skipAllow", false)
         set(v) = plain.edit().putBoolean("skipAllow", v).apply()
     fun policy() = Safety.Policy(allowActions, skipAllow)
+
+    // ---- GitHub ----
+    /** "owner/name" of the repository the user is working on. */
+    var githubRepo: String
+        get() = plain.getString("gh_repo", "") ?: ""
+        set(v) = plain.edit().putString("gh_repo", v.trim()).apply()
+    /** The branch to read from and commit to (blank = the repository's default branch). */
+    var githubBranch: String
+        get() = plain.getString("gh_branch", "") ?: ""
+        set(v) = plain.edit().putString("gh_branch", v.trim()).apply()
+    /** Off by default: reading is free, but committing/deleting is the user's explicit choice. */
+    var githubAllowWrite: Boolean
+        get() = plain.getBoolean("gh_write", false)
+        set(v) = plain.edit().putBoolean("gh_write", v).apply()
 
     // ---- screen sharing cost controls ----
     var frameIntervalMs: Long

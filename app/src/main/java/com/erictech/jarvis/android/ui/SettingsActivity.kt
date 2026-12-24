@@ -2,9 +2,11 @@ package com.erictech.jarvis.android.ui
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -22,6 +24,8 @@ import com.erictech.jarvis.android.control.PhoneTools
 import com.erictech.jarvis.android.core.History
 import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.Provider
+import com.erictech.jarvis.android.core.ProviderFactory
+import com.erictech.jarvis.android.core.Turn
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var providerSpin: Spinner
@@ -39,6 +43,13 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var skip: SwitchCompat
     private lateinit var intervalSpin: Spinner
     private lateinit var qualitySpin: Spinner
+    private lateinit var endpoint: EditText
+    private lateinit var custom: EditText
+    private lateinit var maxTokens: EditText
+    private lateinit var temperature: EditText
+    private lateinit var ghToken: EditText
+    private lateinit var ghRepo: EditText
+    private lateinit var ghWrite: SwitchCompat
     private var current = Prefs.provider
 
     private val langs = listOf("" to "Automatic (follows the phone; Bengali text is detected)", "en-US" to "English", "bn-BD" to "Bengali (বাংলা)")
@@ -52,7 +63,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "DaxotronQa settings"
+        title = "DaxotronFry settings"
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(24))
@@ -74,10 +85,51 @@ class SettingsActivity : AppCompatActivity() {
             val l = current.keyLink
             if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
         } })
-        col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronQa doesn't make any of them free."))
+        col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronFry doesn't make any of them free."))
+        col.addView(label("Custom endpoint (optional)"))
+        endpoint = edit("blank = the provider's own URL"); col.addView(endpoint)
+        col.addView(note("Override the base URL for the selected provider: a proxy, a self-hosted gateway or a regional endpoint. Gemini and Claude use their native APIs and ignore this."))
+        val testBtn = Button(this).apply { text = "Test connection"; isAllCaps = false }
+        testBtn.setOnClickListener {
+            saveProviderFields()
+            val (prov, err) = ProviderFactory.create(current)
+            if (prov == null) { Toast.makeText(this, err ?: "No provider configured.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            testBtn.isEnabled = false; testBtn.text = "Testing\u2026"
+            Thread {
+                val msg = try {
+                    val reply = prov.complete("You are a connection test. Reply with the single word OK.", listOf(Turn.User("Say OK.")), emptyList())
+                    "Connected to ${current.label}: \"${reply.text.take(80)}\""
+                } catch (e: Exception) { "Test failed: ${e.message ?: e.javaClass.simpleName}" }
+                runOnUiThread { testBtn.isEnabled = true; testBtn.text = "Test connection"; Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            }.start()
+        }
+        col.addView(testBtn)
         col.addView(label("Local server (Local provider only)"))
         localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); col.addView(localUrl)
         col.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
+
+        col.addView(label("Customization"))
+        custom = EditText(this).apply {
+            hint = "e.g. Always answer in Bengali. Keep replies under three sentences."
+            setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); textSize = 14f
+            minLines = 2; gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F1B2A")); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor("#273D50"))
+            }
+            setText(Prefs.customInstructions)
+        }
+        col.addView(custom)
+        col.addView(note("Added to the system prompt for every provider. Good for tone, language and house rules."))
+        col.addView(label("Max reply length (tokens \u00b7 0 = provider default)"))
+        maxTokens = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(Prefs.maxTokens.toString()) }
+        col.addView(maxTokens)
+        col.addView(label("Temperature (-1 = provider default \u00b7 0 focused \u2026 2 creative)"))
+        temperature = edit("-1").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+            setText(Prefs.temperature.toString())
+        }
+        col.addView(temperature)
 
         col.addView(label("Live voice (Gemini Live)"))
         liveModel = edit("Live model"); liveModel.setText(Prefs.liveModel); col.addView(liveModel)
@@ -96,11 +148,18 @@ class SettingsActivity : AppCompatActivity() {
         col.addView(note("Classic voice is turn-by-turn (listen, think, speak) and uses Android's own speech services. Bengali needs a Bengali voice installed in Android's text-to-speech settings."))
 
         col.addView(label("Phone control"))
-        allow = SwitchCompat(this).apply { text = "Allow DaxotronQa to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
-        col.addView(note("Needs DaxotronQa turned on in Android Accessibility settings. Off by default."))
+        allow = SwitchCompat(this).apply { text = "Allow DaxotronFry to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
+        col.addView(note("Needs DaxotronFry turned on in Android Accessibility settings. Off by default."))
         col.addView(Button(this).apply { text = "Open Accessibility settings"; isAllCaps = false; setOnClickListener { startActivity(PhoneTools.accessibilitySettingsIntent()) } })
         skip = SwitchCompat(this).apply { text = "Don't ask before delete / send / pay taps"; setTextColor(Color.WHITE); isChecked = Prefs.skipAllow }; col.addView(skip)
         col.addView(note("Not recommended. Money apps, password fields and password managers stay protected either way."))
+
+        col.addView(label("GitHub"))
+        ghToken = edit("personal-access token").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }; col.addView(ghToken)
+        col.addView(note("Stored encrypted like your AI keys, and only ever sent to api.github.com. Browsing needs read access; committing needs write access plus the switch below."))
+        ghRepo = edit("owner/name"); ghRepo.setText(Prefs.githubRepo); col.addView(ghRepo)
+        ghWrite = SwitchCompat(this).apply { text = "Allow GitHub write (commit / delete / branch / pull request)"; setTextColor(Color.WHITE); isChecked = Prefs.githubAllowWrite }; col.addView(ghWrite)
+        col.addView(Button(this).apply { text = "Open GitHub workspace"; isAllCaps = false; setOnClickListener { startActivity(Intent(this@SettingsActivity, GitHubActivity::class.java)) } })
 
         col.addView(label("Screen sharing cost"))
         intervalSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.second }) }
@@ -128,6 +187,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun loadProviderFields() {
         model.setText(Prefs.model(current))
+        endpoint.setText(Prefs.baseUrlOverride(current))
         key.setText("")
         keyState.text = when {
             current == Provider.LOCAL -> "No key needed for most local servers (optional)."
@@ -139,6 +199,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun saveProviderFields() {
         Prefs.setModel(current, model.text.toString())
+        if (::endpoint.isInitialized) Prefs.setBaseUrl(current, endpoint.text.toString())
         val k = key.text.toString().trim()
         if (k.isNotEmpty() && !Prefs.setApiKey(current, k)) Toast.makeText(this, "Couldn't save the key: secure storage unavailable.", Toast.LENGTH_LONG).show()
     }
@@ -157,6 +218,13 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.skipAllow = skip.isChecked
         Prefs.frameIntervalMs = intervals[intervalSpin.selectedItemPosition].first
         Prefs.frameMaxDim = qualities[qualitySpin.selectedItemPosition].first
+        Prefs.customInstructions = custom.text.toString().trim()
+        Prefs.maxTokens = maxTokens.text.toString().trim().toIntOrNull() ?: 0
+        Prefs.temperature = temperature.text.toString().trim().toFloatOrNull() ?: -1f
+        val ght = ghToken.text.toString().trim()
+        if (ght.isNotEmpty()) Prefs.setGithubToken(ght)
+        Prefs.githubRepo = ghRepo.text.toString().trim()
+        Prefs.githubAllowWrite = ghWrite.isChecked
         super.onPause()
     }
 }
