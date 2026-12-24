@@ -1,7 +1,6 @@
 package com.erictech.jarvis.android.ui
 
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -20,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.WindowCompat
 import com.erictech.jarvis.android.control.PhoneTools
 import com.erictech.jarvis.android.core.History
 import com.erictech.jarvis.android.core.Prefs
@@ -35,6 +35,10 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var localUrl: EditText
     private lateinit var liveModel: EditText
     private lateinit var liveVoice: EditText
+    private lateinit var liveKey: EditText
+    private lateinit var liveKeyState: TextView
+    private lateinit var volume: SeekBar
+    private lateinit var volumeState: TextView
     private lateinit var langSpin: Spinner
     private lateinit var rate: SeekBar
     private lateinit var pitch: SeekBar
@@ -57,20 +61,67 @@ class SettingsActivity : AppCompatActivity() {
     private val qualities = listOf(480 to "Small (480 px, lowest data)", 640 to "Medium (640 px, default)", 800 to "Large (800 px, reads small text better)")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#2EC4FF")); textSize = 14f; setPadding(0, dp(14), 0, dp(2)) }
-    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#8FB4C7")); textSize = 12f }
-    private fun edit(hint: String) = EditText(this).apply { this.hint = hint; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); setSingleLine(true) }
+    private fun surface(fill: Int, radius: Int, stroke: Int = 0): GradientDrawable =
+        Palette.surface(resources.displayMetrics.density, fill, radius, stroke)
+
+    /** A big grouping header, e.g. "AI provider". */
+    private fun section(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(Palette.INK)
+        textSize = 16f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(0, dp(22), 0, dp(4))
+    }
+
+    /** A small caption sitting above a control. */
+    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Palette.MUTED); textSize = 12f; setPadding(0, dp(12), 0, dp(3)) }
+    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Palette.FAINT); textSize = 12f; setPadding(0, dp(4), 0, 0) }
+
+    private fun edit(hint: String) = EditText(this).apply {
+        this.hint = hint
+        setHintTextColor(Palette.FAINT)
+        setTextColor(Palette.INK)
+        textSize = 14f
+        setSingleLine(true)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = surface(Palette.CARD, 14, Palette.BORDER)
+    }
+
+    private fun button(text: String, fill: Int = Palette.CARD_SOFT, textColor: Int = Palette.INK, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        textSize = 14f
+        setTextColor(textColor)
+        minHeight = dp(48)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        val bordered = fill == Palette.CARD_SOFT || fill == Palette.CARD
+        background = surface(fill, 15, if (bordered) Palette.BORDER else 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun switch(text: String, checked: Boolean) = SwitchCompat(this).apply {
+        this.text = text
+        setTextColor(Palette.INK)
+        isChecked = checked
+        setPadding(0, dp(8), 0, dp(8))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "DaxotronFry settings"
+        window.statusBarColor = Palette.BG
+        window.navigationBarColor = Palette.BG
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setPadding(dp(18), dp(8), dp(18), dp(32))
+            setBackgroundColor(Palette.BG)
         }
 
-        col.addView(label("AI provider"))
+        col.addView(section("AI provider"))
         providerSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, Provider.values().map { it.label }) }
         providerSpin.setSelection(Provider.values().indexOf(current))
         col.addView(providerSpin)
@@ -81,15 +132,15 @@ class SettingsActivity : AppCompatActivity() {
         key = edit("paste your key").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         col.addView(key)
         keyState = note(""); col.addView(keyState)
-        col.addView(Button(this).apply { text = "Get a key"; isAllCaps = false; setOnClickListener {
+        col.addView(button("Get a key") {
             val l = current.keyLink
             if (l.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)))
-        } })
+        })
         col.addView(note("Keys are stored encrypted on this phone (Android Keystore), only sent to the provider you chose, and never written to logs. Providers charge for usage or limit free tiers; DaxotronFry doesn't make any of them free."))
         col.addView(label("Custom endpoint (optional)"))
         endpoint = edit("blank = the provider's own URL"); col.addView(endpoint)
         col.addView(note("Override the base URL for the selected provider: a proxy, a self-hosted gateway or a regional endpoint. Gemini and Claude use their native APIs and ignore this."))
-        val testBtn = Button(this).apply { text = "Test connection"; isAllCaps = false }
+        val testBtn = button("Test connection") {}
         testBtn.setOnClickListener {
             saveProviderFields()
             val (prov, err) = ProviderFactory.create(current)
@@ -108,15 +159,13 @@ class SettingsActivity : AppCompatActivity() {
         localUrl = edit("http://192.168.0.10:11434/v1"); localUrl.setText(Prefs.localBaseUrl); col.addView(localUrl)
         col.addView(note("An OpenAI-compatible server on your network (Ollama, LM Studio). The model must handle images and tool calls. This phone is too small to run one itself."))
 
-        col.addView(label("Customization"))
+        col.addView(section("Customization"))
         custom = EditText(this).apply {
             hint = "e.g. Always answer in Bengali. Keep replies under three sentences."
-            setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); textSize = 14f
+            setHintTextColor(Palette.FAINT); setTextColor(Palette.INK); textSize = 14f
             minLines = 2; gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F1B2A")); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor("#273D50"))
-            }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = surface(Palette.CARD, 14, Palette.BORDER)
             setText(Prefs.customInstructions)
         }
         col.addView(custom)
@@ -131,48 +180,72 @@ class SettingsActivity : AppCompatActivity() {
         }
         col.addView(temperature)
 
-        col.addView(label("Live voice (Gemini Live)"))
+        col.addView(section("Live voice (Gemini Live)"))
         liveModel = edit("Live model"); liveModel.setText(Prefs.liveModel); col.addView(liveModel)
         liveVoice = edit("Voice name"); liveVoice.setText(Prefs.liveVoice); col.addView(liveVoice)
-        col.addView(note("Uses your Gemini key. Model default is what the desktop Jarvis uses; change it if Google renames or retires it."))
+        col.addView(label("Gemini Live API key (optional)"))
+        liveKey = edit("leave blank to use your Gemini key").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        col.addView(liveKey)
+        liveKeyState = note(""); col.addView(liveKeyState)
+        col.addView(note("Live voice can run on its own dedicated Gemini key \u2014 handy to use a second Google account or a separate free quota. Leave it blank and Live falls back to the Gemini key from the AI provider section. Stored encrypted like every other key."))
+        col.addView(note("Model default is what the desktop Jarvis uses; change it if Google renames or retires it."))
 
-        col.addView(label("Voice (classic mode)"))
+        col.addView(section("Voice volume"))
+        col.addView(note("How loud DaxotronFry speaks \u2014 applied to both Live voice and the classic text-to-speech."))
+        volumeState = label("Voice volume \u2014 ${(Prefs.voiceVolume * 100).toInt()}%")
+        col.addView(volumeState)
+        volume = SeekBar(this).apply {
+            max = 100
+            progress = (Prefs.voiceVolume * 100).toInt().coerceIn(0, 100)
+        }
+        volume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                volumeState.text = "Voice volume \u2014 $progress%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        col.addView(volume)
+
+        col.addView(section("Voice (classic mode)"))
         langSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, langs.map { it.second }) }
         langSpin.setSelection(langs.indexOfFirst { it.first == Prefs.language }.coerceAtLeast(0))
         col.addView(langSpin)
-        col.addView(note("Speech rate"))
+        col.addView(label("Speech rate"))
         rate = SeekBar(this).apply { max = 20; progress = ((Prefs.speechRate - 0.5f) * 10).toInt().coerceIn(0, 20) }; col.addView(rate)
-        col.addView(note("Pitch"))
+        col.addView(label("Pitch"))
         pitch = SeekBar(this).apply { max = 20; progress = ((Prefs.speechPitch - 0.5f) * 10).toInt().coerceIn(0, 20) }; col.addView(pitch)
-        conv = SwitchCompat(this).apply { text = "Keep listening after each answer"; setTextColor(Color.WHITE); isChecked = Prefs.conversationMode }; col.addView(conv)
+        conv = switch("Keep listening after each answer", Prefs.conversationMode); col.addView(conv)
         col.addView(note("Classic voice is turn-by-turn (listen, think, speak) and uses Android's own speech services. Bengali needs a Bengali voice installed in Android's text-to-speech settings."))
 
-        col.addView(label("Phone control"))
-        allow = SwitchCompat(this).apply { text = "Allow DaxotronFry to act on my phone"; setTextColor(Color.WHITE); isChecked = Prefs.allowActions }; col.addView(allow)
+        col.addView(section("Phone control"))
+        allow = switch("Allow DaxotronFry to act on my phone", Prefs.allowActions); col.addView(allow)
         col.addView(note("Needs DaxotronFry turned on in Android Accessibility settings. Off by default."))
-        col.addView(Button(this).apply { text = "Open Accessibility settings"; isAllCaps = false; setOnClickListener { startActivity(PhoneTools.accessibilitySettingsIntent()) } })
-        skip = SwitchCompat(this).apply { text = "Don't ask before delete / send / pay taps"; setTextColor(Color.WHITE); isChecked = Prefs.skipAllow }; col.addView(skip)
+        col.addView(button("Open Accessibility settings") { startActivity(PhoneTools.accessibilitySettingsIntent()) })
+        skip = switch("Don't ask before delete / send / pay taps", Prefs.skipAllow); col.addView(skip)
         col.addView(note("Not recommended. Money apps, password fields and password managers stay protected either way."))
 
-        col.addView(label("GitHub"))
+        col.addView(section("GitHub"))
         ghToken = edit("personal-access token").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }; col.addView(ghToken)
         col.addView(note("Stored encrypted like your AI keys, and only ever sent to api.github.com. Browsing needs read access; committing needs write access plus the switch below."))
         ghRepo = edit("owner/name"); ghRepo.setText(Prefs.githubRepo); col.addView(ghRepo)
-        ghWrite = SwitchCompat(this).apply { text = "Allow GitHub write (commit / delete / branch / pull request)"; setTextColor(Color.WHITE); isChecked = Prefs.githubAllowWrite }; col.addView(ghWrite)
-        col.addView(Button(this).apply { text = "Open GitHub workspace"; isAllCaps = false; setOnClickListener { startActivity(Intent(this@SettingsActivity, GitHubActivity::class.java)) } })
+        ghWrite = switch("Allow GitHub write (commit / delete / branch / pull request)", Prefs.githubAllowWrite); col.addView(ghWrite)
+        col.addView(button("Open GitHub workspace") { startActivity(Intent(this@SettingsActivity, GitHubActivity::class.java)) })
 
-        col.addView(label("Screen sharing cost"))
+        col.addView(section("Screen sharing cost"))
         intervalSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.second }) }
         intervalSpin.setSelection(intervals.indexOfFirst { it.first == Prefs.frameIntervalMs }.coerceAtLeast(0)); col.addView(intervalSpin)
         qualitySpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.second }) }
         qualitySpin.setSelection(qualities.indexOfFirst { it.first == Prefs.frameMaxDim }.coerceAtLeast(0)); col.addView(qualitySpin)
         col.addView(note("Live mode only sends a picture when the screen visibly changed, and slows down when nothing changes."))
 
-        col.addView(label("History"))
-        col.addView(Button(this).apply { text = "Clear conversation history"; isAllCaps = false; setOnClickListener { History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show() } })
+        col.addView(section("History"))
+        col.addView(button("Clear conversation history", Palette.DANGER_SOFT, Palette.DANGER) { History.clear(); Toast.makeText(this@SettingsActivity, "History cleared", Toast.LENGTH_SHORT).show() })
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setBackgroundColor(Palette.BG)
             addView(col)
         })
 
@@ -183,6 +256,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         loadProviderFields()
+        refreshLiveKeyState()
     }
 
     private fun loadProviderFields() {
@@ -194,6 +268,16 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.apiKey(current).isNotBlank() -> "A key is saved (hidden). Paste a new one to replace it."
             Prefs.secretError != null -> Prefs.secretError
             else -> "No key saved yet."
+        }
+    }
+
+    /** Explains where Live voice gets its key from, given what is saved right now. */
+    private fun refreshLiveKeyState() {
+        liveKeyState.text = when {
+            Prefs.liveApiKey().isNotBlank() -> "A dedicated Live key is saved (hidden). Paste a new one to replace it."
+            Prefs.apiKey(Provider.GEMINI).isNotBlank() -> "No dedicated Live key \u2014 Live is using your Gemini key above."
+            Prefs.secretError != null -> Prefs.secretError
+            else -> "No Live key yet. Live voice needs a Gemini key."
         }
     }
 
@@ -210,6 +294,9 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.localBaseUrl = localUrl.text.toString()
         Prefs.liveModel = liveModel.text.toString().ifBlank { "gemini-3.8-live" }
         Prefs.liveVoice = liveVoice.text.toString().ifBlank { "Charon" }
+        val lk = liveKey.text.toString().trim()
+        if (lk.isNotEmpty() && !Prefs.setLiveApiKey(lk)) Toast.makeText(this, "Couldn't save the Live key: secure storage unavailable.", Toast.LENGTH_LONG).show()
+        Prefs.voiceVolume = volume.progress / 100f
         Prefs.language = langs[langSpin.selectedItemPosition].first
         Prefs.speechRate = 0.5f + rate.progress / 10f
         Prefs.speechPitch = 0.5f + pitch.progress / 10f

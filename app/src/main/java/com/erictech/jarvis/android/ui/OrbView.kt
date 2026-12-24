@@ -14,7 +14,7 @@ class OrbView(ctx: Context) : View(ctx) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
     private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var phase = 0f
-    private var color = Color.parseColor("#2A5B72")
+    private var color = Color.parseColor("#C7C3BE")
     private var energy = 0f // 0 idle .. 1 speaking
     private var animator: ValueAnimator? = null
 
@@ -23,11 +23,11 @@ class OrbView(ctx: Context) : View(ctx) {
         val live = state.startsWith("live:")
         val s = if (live) state.removePrefix("live:") else state
         when (s) {
-            "listening" -> { color = Color.parseColor("#37E0A0"); energy = 0.35f }
-            "thinking", "connecting" -> { color = Color.parseColor("#FFC24B"); energy = 0.6f }
-            "speaking" -> { color = Color.parseColor("#2EC4FF"); energy = 1f }
-            "closed", "off" -> { color = Color.parseColor("#2A5B72"); energy = 0f }
-            else -> { color = Color.parseColor("#2EC4FF"); energy = 0.2f }
+            "listening" -> { color = Color.parseColor("#12B76A"); energy = 0.35f }
+            "thinking", "connecting" -> { color = Color.parseColor("#E8A33D"); energy = 0.6f }
+            "speaking" -> { color = Color.parseColor("#5B4FE9"); energy = 1f }
+            "closed", "off" -> { color = Color.parseColor("#C7C3BE"); energy = 0f }
+            else -> { color = Color.parseColor("#5B4FE9"); energy = 0.2f }
         }
         if (energy > 0f) startAnim() else stopAnim()
         invalidate()

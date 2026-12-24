@@ -54,11 +54,12 @@ class MicStreamer(private val onChunk: (ByteArray) -> Unit, private val onFail: 
 }
 
 /** Plays Gemini's 24 kHz PCM voice. [flush] drops what is queued, instantly (the user cut in). */
-class PcmPlayer(private val rate: Int = 24000) {
+class PcmPlayer(private val rate: Int = 24000, private val volume: () -> Float = { 1f }) {
     private val queue = LinkedBlockingQueue<ByteArray>()
     private var track: AudioTrack? = null
     @Volatile private var running = false
     private var thread: Thread? = null
+    private var lastVolume = -1f
 
     fun start() {
         if (running) return
@@ -71,14 +72,22 @@ class PcmPlayer(private val rate: Int = 24000) {
             .build()
         track = t
         running = true
+        applyVolume(t)
         t.play()
         thread = Thread {
             while (running) {
                 val chunk = try { queue.take() } catch (e: InterruptedException) { break }
                 if (chunk.isEmpty()) continue
+                applyVolume(t)
                 try { t.write(chunk, 0, chunk.size) } catch (e: Exception) { break }
             }
         }.also { it.isDaemon = true; it.name = "jarvis-play"; it.start() }
+    }
+
+    /** Pushes the configured voice volume onto the track, only when it actually changed. */
+    private fun applyVolume(t: AudioTrack) {
+        val v = volume().coerceIn(0f, 1f)
+        if (v != lastVolume) { try { t.setVolume(v) } catch (e: Exception) {}; lastVolume = v }
     }
 
     fun play(pcm: ByteArray) { if (running) queue.offer(pcm) }

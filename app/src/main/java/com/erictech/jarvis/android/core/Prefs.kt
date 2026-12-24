@@ -78,6 +78,21 @@ object Prefs {
     }
     fun hasKey(p: Provider) = p == Provider.LOCAL || apiKey(p).isNotBlank()
 
+    /**
+     * An optional, dedicated key for Gemini Live (speech-to-speech). When set, Live uses this instead of the main
+     * Gemini provider key — handy to run Live on a different Google account, or on its own separate free quota,
+     * without touching the Gemini key used for the normal chat provider. Stored encrypted like every other key.
+     */
+    fun liveApiKey(): String = secret?.getString("key_live", "") ?: ""
+    fun setLiveApiKey(key: String): Boolean {
+        val s = secret ?: return false
+        s.edit().putString("key_live", key.trim()).apply()
+        return true
+    }
+    /** The key Live actually connects with: the dedicated Live key when present, otherwise the Gemini provider key. */
+    fun liveKey(): String = liveApiKey().takeIf { it.isNotBlank() } ?: apiKey(Provider.GEMINI)
+    fun hasLiveKey() = liveApiKey().isNotBlank() || apiKey(Provider.GEMINI).isNotBlank()
+
     /** A personal-access token for the GitHub REST API. Stored encrypted, exactly like the AI keys. */
     fun githubToken(): String = secret?.getString("github_token", "") ?: ""
     fun setGithubToken(t: String): Boolean {
@@ -125,6 +140,10 @@ object Prefs {
     var speechPitch: Float
         get() = plain.getFloat("pitch", 1.0f)
         set(v) = plain.edit().putFloat("pitch", v).apply()
+    /** How loud the assistant speaks, 0.0 (silent) .. 1.0 (full). Applied to Live PCM playback and classic TTS. */
+    var voiceVolume: Float
+        get() = plain.getFloat("voice_volume", 1.0f).coerceIn(0f, 1f)
+        set(v) = plain.edit().putFloat("voice_volume", v.coerceIn(0f, 1f)).apply()
     /** Keep listening after each spoken reply in classic mode. */
     var conversationMode: Boolean
         get() = plain.getBoolean("conv", true)

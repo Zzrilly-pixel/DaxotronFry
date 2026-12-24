@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -217,15 +218,27 @@ class JarvisAccessibilityService : AccessibilityService() {
         withContext(Dispatchers.Main) {
             val box = LinearLayout(this@JarvisAccessibilityService).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#F2081525"))
-                setPadding(40, 32, 40, 32)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#FBFBF9"))
+                    cornerRadius = 28f
+                    setStroke(2, Color.parseColor("#E7E4DF"))
+                }
+                setPadding(48, 40, 48, 40)
             }
             box.addView(TextView(this@JarvisAccessibilityService).apply {
-                text = "DaxotronFry asks:\n$question"; setTextColor(Color.WHITE); textSize = 17f
+                text = "DaxotronFry asks:\n$question"; setTextColor(Color.parseColor("#1B1B1B")); textSize = 17f
             })
             val row = LinearLayout(this@JarvisAccessibilityService).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 24, 0, 0) }
-            val no = Button(this@JarvisAccessibilityService).apply { text = "No"; setOnClickListener { answer.complete(false) } }
-            val yes = Button(this@JarvisAccessibilityService).apply { text = "Yes, do it"; setOnClickListener { answer.complete(true) } }
+            val no = Button(this@JarvisAccessibilityService).apply {
+                text = "No"; setTextColor(Color.parseColor("#1B1B1B"))
+                background = GradientDrawable().apply { setColor(Color.parseColor("#FBFAF8")); cornerRadius = 22f; setStroke(2, Color.parseColor("#E7E4DF")) }
+                setOnClickListener { answer.complete(false) }
+            }
+            val yes = Button(this@JarvisAccessibilityService).apply {
+                text = "Yes, do it"; setTextColor(Color.WHITE)
+                background = GradientDrawable().apply { setColor(Color.parseColor("#5B4FE9")); cornerRadius = 22f }
+                setOnClickListener { answer.complete(true) }
+            }
             val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             row.addView(no, lp); row.addView(yes, lp)
             box.addView(row)

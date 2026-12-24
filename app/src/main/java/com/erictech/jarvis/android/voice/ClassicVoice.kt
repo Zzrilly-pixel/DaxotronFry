@@ -58,8 +58,9 @@ class ClassicVoice(private val ctx: Context, private val notice: (String) -> Uni
             override fun onError(id: String?) { if (my == token) android.os.Handler(ctx.mainLooper).post { finished() } }
         })
         val chunks = text.chunked(3500)
+        val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Prefs.voiceVolume.coerceIn(0f, 1f)) }
         chunks.forEachIndexed { i, c ->
-            t.speak(c, TextToSpeech.QUEUE_ADD, null, if (i == chunks.size - 1) "j$my-last" else "j$my-$i")
+            t.speak(c, TextToSpeech.QUEUE_ADD, params, if (i == chunks.size - 1) "j$my-last" else "j$my-$i")
         }
     }
 

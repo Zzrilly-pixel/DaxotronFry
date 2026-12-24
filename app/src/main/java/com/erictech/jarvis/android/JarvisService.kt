@@ -26,7 +26,6 @@ import com.erictech.jarvis.android.core.ClassicAgent
 import com.erictech.jarvis.android.core.Hub
 import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.Prompt
-import com.erictech.jarvis.android.core.Provider
 import com.erictech.jarvis.android.core.ToolCall
 import com.erictech.jarvis.android.live.GeminiLive
 import com.erictech.jarvis.android.screen.ScreenCapturer
@@ -338,13 +337,13 @@ class JarvisService : Service() {
     // ------------------------------------------------------------------ Gemini Live
     private fun startLive() {
         if (live != null) return
-        val key = Prefs.apiKey(Provider.GEMINI)
+        val key = Prefs.liveKey()
         if (key.isBlank()) { Hub.notice("Live voice needs a Gemini API key (free from Google AI Studio). Add it in Settings."); return }
         if (!hasMic()) { Hub.notice("Allow the microphone first."); return }
-        val p = PcmPlayer().also { it.start() }
+        val p = PcmPlayer(volume = { Prefs.voiceVolume }).also { it.start() }
         player = p
         val l = GeminiLive(
-            key = { Prefs.apiKey(Provider.GEMINI) }, model = Prefs.liveModel, voice = Prefs.liveVoice,
+            key = { Prefs.liveKey() }, model = Prefs.liveModel, voice = Prefs.liveVoice,
             systemInstruction = { Prompt.system(capturer != null, live = true) },
             tools = PhoneTools.declarations,
             listener = object : GeminiLive.Listener {

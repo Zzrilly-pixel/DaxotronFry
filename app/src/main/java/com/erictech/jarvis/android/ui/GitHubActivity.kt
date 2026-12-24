@@ -1,12 +1,10 @@
 package com.erictech.jarvis.android.ui
 
 import android.app.AlertDialog
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -15,6 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.WindowCompat
 import com.erictech.jarvis.android.core.GitHub
 import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.ProviderError
@@ -46,15 +45,34 @@ class GitHubActivity : AppCompatActivity() {
     private var busy = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#2EC4FF")); textSize = 14f; setPadding(0, dp(14), 0, dp(2)) }
-    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#8FB4C7")); textSize = 12f }
-    private fun edit(hint: String) = EditText(this).apply { this.hint = hint; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); setSingleLine(true) }
-    private fun surface(color: Int, radius: Int = 16, stroke: Int = 0) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    private fun surface(fill: Int, radius: Int, stroke: Int = 0): GradientDrawable =
+        Palette.surface(resources.displayMetrics.density, fill, radius, stroke)
+
+    private fun label(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(Palette.INK)
+        textSize = 15f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(0, dp(18), 0, dp(4))
+    }
+    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Palette.FAINT); textSize = 12f; setPadding(0, dp(4), 0, 0) }
+    private fun edit(hint: String) = EditText(this).apply {
+        this.hint = hint
+        setHintTextColor(Palette.FAINT)
+        setTextColor(Palette.INK)
+        textSize = 14f
+        setSingleLine(true)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = surface(Palette.CARD, 14, Palette.BORDER)
     }
     private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
-        this.text = text; isAllCaps = false; setTextColor(Color.WHITE)
-        background = surface(Color.parseColor("#162A3D"), 14, Color.parseColor("#273D50"))
+        this.text = text
+        isAllCaps = false
+        textSize = 14f
+        setTextColor(Palette.INK)
+        minHeight = dp(48)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        background = surface(Palette.CARD_SOFT, 15, Palette.BORDER)
         setOnClickListener { onClick() }
     }
 
@@ -63,10 +81,16 @@ class GitHubActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "GitHub workspace"
+        window.statusBarColor = Palette.BG
+        window.navigationBarColor = Palette.BG
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(28))
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setPadding(dp(18), dp(8), dp(18), dp(28))
+            setBackgroundColor(Palette.BG)
         }
 
         // ---- token ----
@@ -101,7 +125,8 @@ class GitHubActivity : AppCompatActivity() {
 
         writeSwitch = SwitchCompat(this).apply {
             text = "Allow GitHub write (commit, delete, branch, pull request)"
-            setTextColor(Color.WHITE); isChecked = Prefs.githubAllowWrite
+            setTextColor(Palette.INK); isChecked = Prefs.githubAllowWrite
+            setPadding(0, dp(8), 0, dp(8))
             setOnCheckedChangeListener { _, on -> Prefs.githubAllowWrite = on }
         }
         col.addView(writeSwitch)
@@ -121,9 +146,9 @@ class GitHubActivity : AppCompatActivity() {
         pathField = edit("path inside the repo, e.g. README.md"); col.addView(pathField)
         col.addView(button("Open file") { openFile(pathField.text.toString().trim()) })
         editor = EditText(this).apply {
-            hint = "file contents"; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE)
-            textSize = 13f; gravity = Gravity.TOP or Gravity.START; minLines = 8; setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = surface(Color.parseColor("#0F1B2A"), 14, Color.parseColor("#273D50"))
+            hint = "file contents"; setHintTextColor(Palette.FAINT); setTextColor(Palette.INK)
+            textSize = 13f; gravity = Gravity.TOP or Gravity.START; minLines = 8; setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = surface(Palette.CARD, 14, Palette.BORDER)
         }
         col.addView(editor, LinearLayout.LayoutParams(-1, dp(240)).apply { topMargin = dp(6) })
 
@@ -136,14 +161,15 @@ class GitHubActivity : AppCompatActivity() {
         commitMessage = edit("commit message"); col.addView(commitMessage)
         openPr = SwitchCompat(this).apply {
             text = "Commit to a new branch and open a pull request"
-            setTextColor(Color.WHITE); isChecked = false
+            setTextColor(Palette.INK); isChecked = false
+            setPadding(0, dp(8), 0, dp(8))
         }
         col.addView(openPr)
         col.addView(button("Save to GitHub") { save() })
         busyLabel = note(""); col.addView(busyLabel)
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setBackgroundColor(Palette.BG)
             addView(col)
         })
 
@@ -211,8 +237,8 @@ class GitHubActivity : AppCompatActivity() {
         if (files.isEmpty()) { toast("This repository has no files."); return@offMain }
         for (path in files.take(120)) {
             filesBox.addView(Button(this).apply {
-                text = path; isAllCaps = false; textSize = 13f; setTextColor(Color.parseColor("#E7F2FA"))
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL; background = surface(Color.parseColor("#0F1B2A"), 12, Color.parseColor("#273D50"))
+                text = path; isAllCaps = false; textSize = 13f; setTextColor(Palette.INK)
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL; background = surface(Palette.CARD_SOFT, 12, Palette.BORDER)
                 setOnClickListener { pathField.setText(path); openFile(path) }
             })
         }

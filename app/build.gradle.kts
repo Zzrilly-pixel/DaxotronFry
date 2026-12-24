@@ -13,8 +13,8 @@ android {
         minSdk = 28
         // 33 on purpose: Android 14's foreground-service-type rules apply to apps that target 34, and the target phone runs 9.
         targetSdk = 33
-        versionCode = 2
-        versionName = "0.3.0-android.1"
+        versionCode = 4
+        versionName = "0.5.0-android.1"
     }
 
     buildTypes {
