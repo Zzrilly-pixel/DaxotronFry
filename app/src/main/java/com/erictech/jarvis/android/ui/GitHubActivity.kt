@@ -1,20 +1,23 @@
 package com.erictech.jarvis.android.ui
 
 import android.app.AlertDialog
-import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.WindowCompat
+import com.erictech.jarvis.android.R
 import com.erictech.jarvis.android.core.GitHub
 import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.ProviderError
@@ -46,104 +49,167 @@ class GitHubActivity : AppCompatActivity() {
     private var busy = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#2EC4FF")); textSize = 14f; setPadding(0, dp(14), 0, dp(2)) }
-    private fun note(t: String) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#8FB4C7")); textSize = 12f }
-    private fun edit(hint: String) = EditText(this).apply { this.hint = hint; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); setSingleLine(true) }
-    private fun surface(color: Int, radius: Int = 16, stroke: Int = 0) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    private fun round(color: Int, radius: Int, strokeWidth: Int = 0, strokeColor: Int = 0) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (strokeWidth > 0) setStroke(dp(strokeWidth), strokeColor)
     }
-    private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
-        this.text = text; isAllCaps = false; setTextColor(Color.WHITE)
-        background = surface(Color.parseColor("#162A3D"), 14, Color.parseColor("#273D50"))
+    private fun field(t: String) = TextView(this).apply {
+        text = t; setTextColor(Palette.INK); textSize = 14f; setPadding(0, dp(14), 0, dp(4))
+    }
+    private fun note(t: String) = TextView(this).apply {
+        text = t; setTextColor(Palette.MUTED); textSize = 12f; setLineSpacing(dp(2).toFloat(), 1f)
+    }
+    private fun edit(hint: String) = EditText(this).apply {
+        this.hint = hint; setHintTextColor(Palette.FAINT); setTextColor(Palette.INK); textSize = 15f
+        setSingleLine(true); background = round(Palette.CARD_SOFT, 14, 1, Palette.BORDER)
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+    }
+    private fun button(text: String, bg: Int = Palette.CARD, fg: Int = Palette.INK, stroke: Int = Palette.BORDER, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text; setTextColor(fg); textSize = 14f; gravity = Gravity.CENTER
+        background = round(bg, 100, if (stroke != 0) 1 else 0, stroke)
+        setPadding(dp(18), dp(12), dp(18), dp(12)); isClickable = true
         setOnClickListener { onClick() }
+    }
+    private fun section(title: String, build: (LinearLayout) -> Unit): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            background = round(Palette.CARD, 22, 1, Palette.BORDER)
+        }
+        card.addView(TextView(this).apply {
+            text = title; textSize = 15f; setTextColor(Palette.INK); typeface = Typeface.DEFAULT_BOLD
+        })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        build(body)
+        card.addView(body)
+        return card
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "GitHub workspace"
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(28))
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setPadding(dp(20), dp(14), dp(20), dp(28))
+            setBackgroundColor(Palette.BG)
         }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Palette.INK)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = round(Palette.CARD, 22, 1, Palette.BORDER)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        col.addView(header)
+
+        col.addView(TextView(this).apply {
+            text = "GitHub workspace"
+            textSize = 28f
+            setTextColor(Palette.INK)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        col.addView(note("Add a repository, browse it, and let your own AI open a fix as a commit or a pull request."), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         // ---- token ----
-        col.addView(label("GitHub token"))
-        token = edit("paste a personal-access token").apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        col.addView(token)
-        tokenState = note(""); col.addView(tokenState)
-        col.addView(button("Save token") {
-            val value = token.text.toString().trim()
-            if (value.isBlank()) { toast("Paste a token first."); return@button }
-            if (Prefs.setGithubToken(value)) {
-                token.setText(""); refreshTokenState(); toast("Token saved (encrypted).")
-            } else toast("Couldn't save: secure storage is unavailable on this phone.")
-        })
-        col.addView(note("Create a fine-grained token with the \"Contents\" permission (read is enough to browse; add write to commit). It is stored with the same encryption as your AI keys and only ever sent to api.github.com."))
+        col.addView(section("Access token") { body ->
+            token = edit("paste a personal-access token").apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            body.addView(token, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            tokenState = note(""); body.addView(tokenState)
+            body.addView(button("Save token") {
+                val value = token.text.toString().trim()
+                if (value.isBlank()) { toast("Paste a token first."); return@button }
+                if (Prefs.setGithubToken(value)) {
+                    token.setText(""); refreshTokenState(); toast("Token saved (encrypted).")
+                } else toast("Couldn't save: secure storage is unavailable on this phone.")
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            body.addView(note("Create a fine-grained token with the \"Contents\" permission (read is enough to browse; add write to commit). It is stored with the same encryption as your AI keys and only ever sent to api.github.com."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
 
         // ---- repository ----
-        col.addView(label("Repository"))
-        repoField = edit("owner/name or a github.com URL"); col.addView(repoField)
-        branchField = edit("branch (blank = default)"); col.addView(branchField)
-        col.addView(button("Use this repository") {
-            val spec = GitHub.splitRepo(repoField.text.toString())
-            if (spec == null) { toast("That doesn't look like owner/name."); return@button }
-            Prefs.githubRepo = "${spec.first}/${spec.second}"
-            Prefs.githubBranch = branchField.text.toString().trim()
-            refreshRepoInfo(); toast("Working on ${spec.first}/${spec.second}.")
-        })
-        col.addView(button("Load my repositories") { loadRepos() })
-        repoInfo = note(""); col.addView(repoInfo)
-
-        writeSwitch = SwitchCompat(this).apply {
-            text = "Allow GitHub write (commit, delete, branch, pull request)"
-            setTextColor(Color.WHITE); isChecked = Prefs.githubAllowWrite
-            setOnCheckedChangeListener { _, on -> Prefs.githubAllowWrite = on }
-        }
-        col.addView(writeSwitch)
-        col.addView(note("Off by default. Reading and browsing work without it. Turn it on only when you want the app (or your AI) to change the repository."))
+        col.addView(section("Repository") { body ->
+            repoField = edit("owner/name or a github.com URL")
+            body.addView(repoField, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            branchField = edit("branch (blank = default)")
+            body.addView(branchField, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            body.addView(button("Use this repository") {
+                val spec = GitHub.splitRepo(repoField.text.toString())
+                if (spec == null) { toast("That doesn't look like owner/name."); return@button }
+                Prefs.githubRepo = "${spec.first}/${spec.second}"
+                Prefs.githubBranch = branchField.text.toString().trim()
+                refreshRepoInfo(); toast("Working on ${spec.first}/${spec.second}.")
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            body.addView(button("Load my repositories") { loadRepos() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            repoInfo = note(""); body.addView(repoInfo.apply { setPadding(0, dp(10), 0, 0) })
+            writeSwitch = SwitchCompat(this).apply {
+                text = "Allow GitHub write (commit, delete, branch, pull request)"
+                setTextColor(Palette.INK); textSize = 14f; isChecked = Prefs.githubAllowWrite
+                setPadding(0, dp(10), 0, dp(2))
+                setOnCheckedChangeListener { _, on -> Prefs.githubAllowWrite = on }
+            }
+            body.addView(writeSwitch)
+            body.addView(note("Off by default. Reading and browsing work without it. Turn it on only when you want the app (or your AI) to change the repository."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         // ---- files ----
-        col.addView(label("Files"))
-        col.addView(button("List files") { listFiles() })
-        filesBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        col.addView(filesBox)
+        col.addView(section("Files") { body ->
+            body.addView(button("List files") { listFiles() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            filesBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            body.addView(filesBox)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         // ---- editor ----
-        col.addView(label("Open / edit a file"))
-        pathField = edit("path inside the repo, e.g. README.md"); col.addView(pathField)
-        col.addView(button("Open file") { openFile(pathField.text.toString().trim()) })
-        editor = EditText(this).apply {
-            hint = "file contents"; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE)
-            textSize = 13f; gravity = Gravity.TOP or Gravity.START; minLines = 8; setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = surface(Color.parseColor("#0F1B2A"), 14, Color.parseColor("#273D50"))
-        }
-        col.addView(editor, LinearLayout.LayoutParams(-1, dp(240)).apply { topMargin = dp(6) })
+        col.addView(section("Open / edit a file") { body ->
+            pathField = edit("path inside the repo, e.g. README.md")
+            body.addView(pathField, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            body.addView(button("Open file") { openFile(pathField.text.toString().trim()) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            editor = EditText(this).apply {
+                hint = "file contents"; setHintTextColor(Palette.FAINT); setTextColor(Palette.INK)
+                textSize = 13f; gravity = Gravity.TOP or Gravity.START; minLines = 8
+                background = round(Palette.CARD_SOFT, 14, 1, Palette.BORDER)
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+            }
+            body.addView(editor, LinearLayout.LayoutParams(-1, dp(240)).apply { topMargin = dp(10) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        col.addView(label("Ask your AI to fix or improve it"))
-        instruction = edit("e.g. add input validation and a docstring"); col.addView(instruction)
-        col.addView(button("Fix with AI") { fixWithAi() })
-        col.addView(note("Your AI returns the complete rewritten file; review it above before saving. Uses your current provider (${Prefs.provider.label})."))
+        // ---- AI fix ----
+        col.addView(section("Ask your AI to fix or improve it") { body ->
+            instruction = edit("e.g. add input validation and a docstring")
+            body.addView(instruction, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            body.addView(button("Fix with AI", Palette.ACCENT, 0xFFFFFFFF.toInt(), 0) { fixWithAi() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            body.addView(note("Your AI returns the complete rewritten file; review it above before saving. Uses your current provider (${Prefs.provider.label})."))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        col.addView(label("Save back to GitHub"))
-        commitMessage = edit("commit message"); col.addView(commitMessage)
-        openPr = SwitchCompat(this).apply {
-            text = "Commit to a new branch and open a pull request"
-            setTextColor(Color.WHITE); isChecked = false
-        }
-        col.addView(openPr)
-        col.addView(button("Save to GitHub") { save() })
-        busyLabel = note(""); col.addView(busyLabel)
+        // ---- save ----
+        col.addView(section("Save back to GitHub") { body ->
+            commitMessage = edit("commit message")
+            body.addView(commitMessage, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            openPr = SwitchCompat(this).apply {
+                text = "Commit to a new branch and open a pull request"
+                setTextColor(Palette.INK); textSize = 14f; isChecked = false
+                setPadding(0, dp(10), 0, dp(2))
+            }
+            body.addView(openPr)
+            body.addView(button("Save to GitHub", Palette.ACCENT, 0xFFFFFFFF.toInt(), 0) { save() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            busyLabel = note(""); body.addView(busyLabel)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#080D17"))
+            setBackgroundColor(Palette.BG)
             addView(col)
         })
 
@@ -210,13 +276,14 @@ class GitHubActivity : AppCompatActivity() {
         val files = result.lines().filter { it.isNotBlank() }
         if (files.isEmpty()) { toast("This repository has no files."); return@offMain }
         for (path in files.take(120)) {
-            filesBox.addView(Button(this).apply {
-                text = path; isAllCaps = false; textSize = 13f; setTextColor(Color.parseColor("#E7F2FA"))
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL; background = surface(Color.parseColor("#0F1B2A"), 12, Color.parseColor("#273D50"))
-                setOnClickListener { pathField.setText(path); openFile(path) }
-            })
+            filesBox.addView(button(path, Palette.CARD_SOFT, Palette.INK, Palette.BORDER) {
+                pathField.setText(path); openFile(path)
+            }.apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                textSize = 13f
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         }
-        if (files.size > 120) filesBox.addView(note("+${files.size - 120} more; type a path above to open one."))
+        if (files.size > 120) filesBox.addView(note("+${files.size - 120} more; type a path above to open one.").apply { setPadding(0, dp(8), 0, 0) })
     }
 
     private fun openFile(path: String) {
