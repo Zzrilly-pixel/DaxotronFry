@@ -4,6 +4,8 @@ import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -26,6 +28,9 @@ import com.erictech.jarvis.android.core.Prefs
 import com.erictech.jarvis.android.core.Provider
 import com.erictech.jarvis.android.core.ProviderFactory
 import com.erictech.jarvis.android.core.Turn
+import com.erictech.jarvis.android.voice.PcmPlayer
+import kotlin.math.PI
+import kotlin.math.sin
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var providerSpin: Spinner
@@ -39,6 +44,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var liveKeyState: TextView
     private lateinit var volume: SeekBar
     private lateinit var volumeState: TextView
+    private lateinit var boostSpin: Spinner
     private lateinit var langSpin: Spinner
     private lateinit var rate: SeekBar
     private lateinit var pitch: SeekBar
@@ -59,6 +65,13 @@ class SettingsActivity : AppCompatActivity() {
     private val langs = listOf("" to "Automatic (follows the phone; Bengali text is detected)", "en-US" to "English", "bn-BD" to "Bengali (বাংলা)")
     private val intervals = listOf(1000L to "Every 1 s (more data and battery)", 2000L to "Every 2 s (default)", 4000L to "Every 4 s (saves data)")
     private val qualities = listOf(480 to "Small (480 px, lowest data)", 640 to "Medium (640 px, default)", 800 to "Large (800 px, reads small text better)")
+    private val boosts = listOf(
+        1.0f to "Off (normal loudness)",
+        1.8f to "Loud (\u00d71.8)",
+        2.5f to "Very loud (\u00d72.5)",
+        4.0f to "Extremely loud (\u00d74, may distort)",
+    )
+    private var testPlayer: PcmPlayer? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun surface(fill: Int, radius: Int, stroke: Int = 0): GradientDrawable =
@@ -209,6 +222,15 @@ class SettingsActivity : AppCompatActivity() {
         })
         col.addView(volume)
 
+        col.addView(section("Voice loudness boost"))
+        col.addView(note("The single best fix if the Live Gemini voice is too quiet: Live now plays through the loud media/loudspeaker path instead of the quiet voice-call path, and this boost amplifies it further past the normal volume ceiling."))
+        col.addView(label("Loudness boost for the Live voice"))
+        boostSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, boosts.map { it.second }) }
+        boostSpin.setSelection(boosts.indexOfFirst { it.first == Prefs.voiceBoost }.coerceAtLeast(0))
+        col.addView(boostSpin)
+        col.addView(note("Software gain applied to the voice. Turn it up until the voice is clearly loud; the very top setting is deliberately extreme and may sound a little distorted. Also make the phone's own media volume loud with the volume buttons."))
+        col.addView(button("Test voice loudness") { playTestTone() })
+
         col.addView(section("Voice (classic mode)"))
         langSpin = Spinner(this).apply { adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, langs.map { it.second }) }
         langSpin.setSelection(langs.indexOfFirst { it.first == Prefs.language }.coerceAtLeast(0))
@@ -288,7 +310,57 @@ class SettingsActivity : AppCompatActivity() {
         if (k.isNotEmpty() && !Prefs.setApiKey(current, k)) Toast.makeText(this, "Couldn't save the key: secure storage unavailable.", Toast.LENGTH_LONG).show()
     }
 
+    /** Plays a short beep through the same Live voice path (media/loudspeaker + gain) so the user can hear the loudness now. */
+    private fun playTestTone() {
+        testPlayer?.stop()
+        val p = PcmPlayer(
+            rate = 24000,
+            volume = { volume.progress / 100f },
+            boost = { boosts[boostSpin.selectedItemPosition].first },
+        )
+        testPlayer = p
+        p.start()
+        p.play(testTone())
+        Handler(Looper.getMainLooper()).postDelayed({
+            p.stop()
+            if (testPlayer === p) testPlayer = null
+        }, 1700)
+    }
+
+    /** A short rising three-note tone at 24 kHz, 16-bit mono, with short fades so it never clicks. */
+    private fun testTone(): ByteArray {
+        val rate = 24000
+        val notes = listOf(523.25, 659.25, 783.99) // C5, E5, G5
+        val noteMs = 380
+        val gapMs = 40
+        val totalMs = notes.size * (noteMs + gapMs)
+        val n = rate * totalMs / 1000
+        val out = ByteArray(n * 2)
+        val fade = rate / 200 // 5 ms
+        for (i in 0 until n) {
+            val ms = i * 1000L / rate
+            val slot = (ms / (noteMs + gapMs)).toInt()
+            val inSlot = ms - slot.toLong() * (noteMs + gapMs)
+            var sample = 0f
+            if (slot < notes.size && inSlot < noteMs) {
+                val pos = (inSlot * rate / 1000).toInt()
+                val noteLen = rate * noteMs / 1000
+                val env = when {
+                    pos < fade -> pos.toFloat() / fade
+                    pos > noteLen - fade -> (noteLen - pos).toFloat() / fade
+                    else -> 1f
+                }
+                sample = sin(2.0 * PI * notes[slot] * (pos.toDouble() / rate)).toFloat() * env * 20000f
+            }
+            val s = sample.toInt().coerceIn(-32768, 32767)
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
     override fun onPause() {
+        testPlayer?.stop(); testPlayer = null
         saveProviderFields()
         Prefs.provider = current
         Prefs.localBaseUrl = localUrl.text.toString()
@@ -297,6 +369,7 @@ class SettingsActivity : AppCompatActivity() {
         val lk = liveKey.text.toString().trim()
         if (lk.isNotEmpty() && !Prefs.setLiveApiKey(lk)) Toast.makeText(this, "Couldn't save the Live key: secure storage unavailable.", Toast.LENGTH_LONG).show()
         Prefs.voiceVolume = volume.progress / 100f
+        Prefs.voiceBoost = boosts[boostSpin.selectedItemPosition].first
         Prefs.language = langs[langSpin.selectedItemPosition].first
         Prefs.speechRate = 0.5f + rate.progress / 10f
         Prefs.speechPitch = 0.5f + pitch.progress / 10f

@@ -53,8 +53,19 @@ class MicStreamer(private val onChunk: (ByteArray) -> Unit, private val onFail: 
     fun stop() { running = false }
 }
 
-/** Plays Gemini's 24 kHz PCM voice. [flush] drops what is queued, instantly (the user cut in). */
-class PcmPlayer(private val rate: Int = 24000, private val volume: () -> Float = { 1f }) {
+/**
+ * Plays Gemini's 24 kHz PCM voice. [flush] drops what is queued, instantly (the user cut in).
+ *
+ * Playback goes through the *media* path (USAGE_MEDIA / loudspeaker), not the voice-call path — the voice-call
+ * stream (USAGE_VOICE_COMMUNICATION) is capped quiet and often lands in the earpiece, which is why Live used to
+ * sound inaudible. On top of that, `volume` can be pushed past the AudioTrack.setVolume() ceiling of 1.0 with
+ * `boost`, a software gain applied to every 16-bit sample, so the voice can be made extremely loud.
+ */
+class PcmPlayer(
+    private val rate: Int = 24000,
+    private val volume: () -> Float = { 1f },
+    private val boost: () -> Float = { 1f },
+) {
     private val queue = LinkedBlockingQueue<ByteArray>()
     private var track: AudioTrack? = null
     @Volatile private var running = false
@@ -65,7 +76,7 @@ class PcmPlayer(private val rate: Int = 24000, private val volume: () -> Float =
         if (running) return
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(maxOf(min, 9600))
             .setTransferMode(AudioTrack.MODE_STREAM)
@@ -79,7 +90,8 @@ class PcmPlayer(private val rate: Int = 24000, private val volume: () -> Float =
                 val chunk = try { queue.take() } catch (e: InterruptedException) { break }
                 if (chunk.isEmpty()) continue
                 applyVolume(t)
-                try { t.write(chunk, 0, chunk.size) } catch (e: Exception) { break }
+                val out = amplify(chunk, boost())
+                try { t.write(out, 0, out.size) } catch (e: Exception) { break }
             }
         }.also { it.isDaemon = true; it.name = "jarvis-play"; it.start() }
     }
@@ -88,6 +100,31 @@ class PcmPlayer(private val rate: Int = 24000, private val volume: () -> Float =
     private fun applyVolume(t: AudioTrack) {
         val v = volume().coerceIn(0f, 1f)
         if (v != lastVolume) { try { t.setVolume(v) } catch (e: Exception) {}; lastVolume = v }
+    }
+
+    /**
+     * Software gain for 16-bit little-endian mono PCM, with a soft knee so extreme boost stays loud without the
+     * harsh crackle of a hard clip. gain <= 1.0 returns the buffer untouched.
+     */
+    private fun amplify(pcm: ByteArray, gain: Float): ByteArray {
+        if (gain <= 1.001f) return pcm
+        val threshold = 24576f        // ~0.75 full scale: leave headroom before the limiter
+        val out = ByteArray(pcm.size)
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val lo = pcm[i].toInt() and 0xFF
+            val hi = pcm[i + 1].toInt()   // already sign-extended
+            val s = ((hi shl 8) or lo).toFloat() * gain
+            val v = when {
+                s > threshold -> threshold + (32767f - threshold) * (s - threshold) / (s - threshold + 8192f)
+                s < -threshold -> -threshold - (32768f - threshold) * (-s - threshold) / (-s - threshold + 8192f)
+                else -> s
+            }.toInt().coerceIn(-32768, 32767)
+            out[i] = (v and 0xFF).toByte()
+            out[i + 1] = ((v shr 8) and 0xFF).toByte()
+            i += 2
+        }
+        return out
     }
 
     fun play(pcm: ByteArray) { if (running) queue.offer(pcm) }

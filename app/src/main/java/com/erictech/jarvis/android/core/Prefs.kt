@@ -144,6 +144,14 @@ object Prefs {
     var voiceVolume: Float
         get() = plain.getFloat("voice_volume", 1.0f).coerceIn(0f, 1f)
         set(v) = plain.edit().putFloat("voice_volume", v.coerceIn(0f, 1f)).apply()
+
+    /**
+     * Extra software gain for the Live voice, on top of [voiceVolume]: 1.0 = off, up to 4.0 = extremely loud.
+     * Needed because AudioTrack.setVolume() caps at 1.0; this amplifies the raw PCM past that ceiling.
+     */
+    var voiceBoost: Float
+        get() = plain.getFloat("voice_boost", 1.0f).coerceIn(1f, 4f)
+        set(v) = plain.edit().putFloat("voice_boost", v.coerceIn(1f, 4f)).apply()
     /** Keep listening after each spoken reply in classic mode. */
     var conversationMode: Boolean
         get() = plain.getBoolean("conv", true)

@@ -340,7 +340,7 @@ class JarvisService : Service() {
         val key = Prefs.liveKey()
         if (key.isBlank()) { Hub.notice("Live voice needs a Gemini API key (free from Google AI Studio). Add it in Settings."); return }
         if (!hasMic()) { Hub.notice("Allow the microphone first."); return }
-        val p = PcmPlayer(volume = { Prefs.voiceVolume }).also { it.start() }
+        val p = PcmPlayer(volume = { Prefs.voiceVolume }, boost = { Prefs.voiceBoost }).also { it.start() }
         player = p
         val l = GeminiLive(
             key = { Prefs.liveKey() }, model = Prefs.liveModel, voice = Prefs.liveVoice,
